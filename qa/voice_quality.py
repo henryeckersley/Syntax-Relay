@@ -11,7 +11,7 @@ from pathlib import Path
 import numpy as np
 from syntax_relay.speech import RATE,Recognizer,install_model
 from syntax_relay.file_audio import read_audio
-from syntax_relay.natural import format_natural
+from syntax_relay.interpret import interpret
 
 SAMPLES = [
     ("two statements", ["x equals five", "print x"], "x = 5\nprint(x)"),
@@ -58,7 +58,7 @@ def main():
                 audio=synthesize(directory,phrases,voice,speed,paused)
                 start=time.monotonic()
                 raw=rec.transcribe(audio,args.model,"python")
-                result=format_natural(raw)
+                result=interpret(raw)
                 ok=equivalent(result.text,expected)
                 entry={"case":label,"voice":voice,"pauses":paused,"audio_seconds":round(len(audio)/RATE,2),"inference_seconds":round(time.monotonic()-start,2),"raw":raw,"code":result.text,"expected":expected,"warnings":list(result.warnings),"exact_ast":ok}
                 reports.append(entry)

@@ -12,6 +12,7 @@ from Foundation import NSObject, NSTimer, NSMakeRect, NSMakeSize, NSURL, NSAttri
 from .speech import Recorder, Recognizer, MODELS, installed, install_model, MAX_SECONDS, recommended_model, model_size
 from .settings import Settings, settings_path
 from .natural import format_natural
+from .interpret import interpret
 from .grammar import transform, check_python_module
 from .hotkey import SHORTCUTS, shortcut_label
 from .mac_hotkey import listen
@@ -214,7 +215,7 @@ class Relay(NSObject):
         image=A.NSImage.imageWithSystemSymbolName_accessibilityDescription_("waveform","Relay")
         image.setTemplate_(True);self.item.button().setImage_(image)
         menu=A.NSMenu.alloc().initWithTitle_("Relay")
-        for title,sel in [("Open Relay","showAction:"),("Start / stop dictation","recordAction:"),("Cancel","cancelAction:"),("Retry recording","retryAction:"),("Improve voice recognition…","upgradeVoiceAction:"),("Copy latest code","copyAction:"),("Open audio file…","audioAction:"),("Settings…","settingsAction:"),("Quit Relay","quitAction:")]:
+        for title,sel in [("Open Relay","showAction:"),("Start / stop dictation","recordAction:"),("Cancel","cancelAction:"),("Retry recording","retryAction:"),("Improve voice recognition…","upgradeVoiceAction:"),("Improve code understanding…","upgradeAIAction:"),("Copy latest code","copyAction:"),("Open audio file…","audioAction:"),("Settings…","settingsAction:"),("Quit Relay","quitAction:")]:
             m=menu.addItemWithTitle_action_keyEquivalent_(title,sel,"");m.setTarget_(self)
         self.item.setMenu_(menu)
         main=A.NSMenu.alloc().initWithTitle_("Main");app=A.NSMenuItem.alloc().init();main.addItem_(app)
@@ -234,11 +235,11 @@ class Relay(NSObject):
     def refresh(self):
         idle=self.state=="idle"
         self.record.setEnabled_(idle or self.state=="recording")
-        self.record.setTitle_({"recording":"Stop dictation","installing":"Downloading…","loading":"Preparing…","processing":"Transcribing…","discarding":"Cancelling…"}.get(self.state,"Start dictation" if installed(self.settings.model) else "Set up voice"))
+        self.record.setTitle_({"recording":"Stop dictation","installing":"Downloading…","installing-ai":"Downloading…","loading":"Preparing…","processing":"Transcribing…","discarding":"Cancelling…"}.get(self.state,"Start dictation" if installed(self.settings.model) else "Set up voice"))
         for v in (self.copy,self.source,self.sample):v.setEnabled_(idle)
         self.editor.setEditable_(idle);self.cancel.setEnabled_(self.state in ("recording","processing"));self.cancel.setHidden_(self.state not in ("recording","processing"));self.sample.setHidden_(self.state in ("recording","processing"));self.workspace_wave.active=self.state=="recording";self.workspace_wave.level=0.;self.workspace_wave.setNeedsDisplay_(True)
         self.mode_label.setStringValue_(("PYTHON" if self.settings.mode in ("python","python-strict") else "TEXT" if self.settings.mode=="text" else "CODE")+("  /  TRANSCRIPT" if self.raw_view else "  /  OUTPUT"))
-        if self.state in ("loading","processing","installing"):self.progress.startAnimation_(None)
+        if self.state in ("loading","processing","installing","installing-ai"):self.progress.startAnimation_(None)
         else:self.progress.stopAnimation_(None)
         if idle:self.say("Ready to dictate" if installed(self.settings.model) else "First use: download a private voice model.")
     @objc.python_method
@@ -297,13 +298,19 @@ class Relay(NSObject):
     def recognize(self):
         if self.retry is None or self.state!="idle":return
         audio=self.retry;name=self.settings.model;mode=self.settings.mode;vocab=self.settings.vocabulary
-        self.submit("processing",lambda:self.recognizer.transcribe(audio,name,mode,vocab))
+        self.submit("processing",lambda:self.process_audio(audio,name,mode,vocab))
         self.say("Transcribing locally…");self.show_hud("Transcribing…")
 
     @objc.python_method
-    def format(self,raw):
+    def process_audio(self,audio,name,mode,vocab):
+        raw=self.recognizer.transcribe(audio,name,mode,vocab)
+        result=interpret(raw,indent_width=self.settings.indent,allow_ai=True) if raw and mode=="python" else None
+        return raw,result
+
+    @objc.python_method
+    def format(self,raw,prepared=None):
         mode=self.settings.mode
-        r=format_natural(raw,indent_width=self.settings.indent) if mode=="python" else transform(raw,"python" if mode=="python-strict" else mode,indent_width=self.settings.indent)
+        r=(prepared if prepared is not None else interpret(raw,indent_width=self.settings.indent)) if mode=="python" else transform(raw,"python" if mode=="python-strict" else mode,indent_width=self.settings.indent)
         self.raw=raw;self.code=r.text;self.warnings=list(r.warnings)
         if mode in ("python","python-strict"):
             error=check_python_module(self.code)
@@ -338,13 +345,16 @@ class Relay(NSObject):
                 if discard:self.retry=None;self.hud.orderOut_(None);continue
                 if error:self.say("Could not finish: "+error);self.show_hud("Could not finish",3);continue
                 if kind=="installing":self.submit("loading",lambda:self.recognizer.load(self.settings.model))
+                elif kind=="installing-ai":self.say("Local code understanding is ready.");self.show_hud("AI ready",2)
                 elif kind=="processing":
+                    prepared=None
+                    if isinstance(value,tuple):value,prepared=value
                     if not value:self.say("No speech detected. Retry from the menu bar.");self.show_hud("No speech detected",3);continue
                     if self.raw_view and self.edit_snapshot is not None and self.edit_snapshot!=self.raw and self.edit_snapshot.strip():
                         self.pending_raw=value;self.source.setTitle_("New transcript");self.say("New transcript saved for review. Your current edits were kept.");self.show_hud("Review in Relay",2);continue
                     if not self.raw_view and self.edit_snapshot is not None and self.edit_snapshot!=self.code and self.edit_snapshot.strip():
                         self.pending_raw=value;self.source.setTitle_("New transcript");self.say("New transcript ready. Your edited code is preserved.");self.show_hud("Review in Relay",2);continue
-                    try:self.format(value)
+                    try:self.format(value,prepared)
                     except Exception as exc:self.say("Review transcript: "+str(exc));self.raw=value;self.raw_view=True;self.editor.setString_(value);self.show_hud("Review transcript",3);continue
                     self.warnings.extend(self.recognizer.last_diagnostics)
                     if self.recognizer.last_diagnostics:self.say("Review: "+self.recognizer.last_diagnostics[0])
@@ -359,6 +369,17 @@ class Relay(NSObject):
         if self.state=="recording":self.stop()
         elif self.state=="idle":self.start()
     def retryAction_(self,sender):self.recognize()
+    def upgradeAIAction_(self,sender):
+        if self.state!="idle":return
+        from . import local_ai
+        self.showAction_(None)
+        if local_ai.ready():self.say("Local AI interpretation is already enabled.");return
+        if not local_ai.target():self.say("Local AI is unavailable on this architecture.");return
+        a=A.NSAlert.alloc().init();a.setMessageText_("Improve spoken-code understanding?")
+        a.setInformativeText_("Download the open-source Qwen Coder model (1.12 GB) and llama.cpp runtime. Both downloads are checksum verified. Audio and code stay on this computer. Relay uses the model only when ordinary formatting is uncertain.")
+        a.addButtonWithTitle_("Download");a.addButtonWithTitle_("Not now")
+        if a.runModal()!=A.NSAlertFirstButtonReturn:return
+        self.submit("installing-ai",local_ai.install);self.say("Downloading local code interpreter…")
     def upgradeVoiceAction_(self,sender):
         if self.state!='idle':return
         self.showAction_(None)
@@ -403,7 +424,7 @@ class Relay(NSObject):
         name=self.settings.model;mode=self.settings.mode;vocab=self.settings.vocabulary
         def task():
             from .file_audio import read_audio
-            return self.recognizer.transcribe(read_audio(path),name,mode,vocab)
+            return self.process_audio(read_audio(path),name,mode,vocab)
         self.submit("processing",task);self.say("Transcribing local audio file…")
     def permissionAction_(self,sender):
         A.NSWorkspace.sharedWorkspace().openURL_(NSURL.URLWithString_("x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent"))
