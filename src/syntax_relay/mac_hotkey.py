@@ -19,6 +19,8 @@ KEYS={
     "ctrl-alt-space":(49,(1<<12)|(1<<11)),
     "ctrl-shift-space":(49,(1<<12)|(1<<9)),
     "ctrl-alt-r":(15,(1<<12)|(1<<11)),
+    "f8":(100,0),
+    "ctrl-space":(49,1<<12),
 }
 
 class Hotkey:

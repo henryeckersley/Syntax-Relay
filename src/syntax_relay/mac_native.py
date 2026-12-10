@@ -15,6 +15,8 @@ from .natural import format_natural
 from .grammar import transform, check_python_module
 from .hotkey import SHORTCUTS, shortcut_label
 from .mac_hotkey import listen
+from .mac_island import Island
+from .target import foreground, external_target
 
 def rect(x,y,w,h): return NSMakeRect(x,y,w,h)
 def label(s,size=13,weight=A.NSFontWeightRegular,secondary=False):
@@ -106,15 +108,22 @@ class Relay(NSObject):
     @objc.python_method
     def setup(self,path=None):
         self.path=path or settings_path();self.settings=Settings.load(self.path)
+        if not self.settings.mac_island_v2:
+            if self.settings.shortcut=="ctrl-alt-space":self.settings.shortcut="f8"
+            self.settings.mac_island_v2=True
+            try:self.settings.save(self.path)
+            except OSError:pass
         self.state="idle";self.raw="";self.code="";self.warnings=[];self.raw_view=False
         self.events=queue.Queue();self.pool=ThreadPoolExecutor(max_workers=1)
         self.recorder=Recorder();self.recognizer=Recognizer();self.listener=None
-        self.generation=0;self.closing=False;self.started=0.;self.hot=False;self.retry=None
+        self.generation=0;self.closing=False;self.started=0.;self.hot=False;self.retry=None;self.origin=None
         self.hud_until=0.;self.hud_started=0.;self.preferences=None;self.writing=False;self.edit_snapshot=None;self.device=None;self.pending_raw=None
         self.make_window();self.make_hud();self.make_menu()
         self.timer=NSTimer.scheduledTimerWithTimeInterval_target_selector_userInfo_repeats_(.05,self,"tick:",None,True)
         self.refresh()
-        if self.settings.global_hotkey:self.enable_shortcut(True)
+        if self.settings.global_hotkey:
+            if not self.enable_shortcut(True) and self.settings.shortcut=="f8":
+                self.settings.shortcut="ctrl-alt-space";self.enable_shortcut(True)
         if installed(self.settings.model):self.submit("loading",lambda:self.recognizer.load(self.settings.model))
         return self
 
@@ -193,29 +202,10 @@ class Relay(NSObject):
 
     @objc.python_method
     def make_hud(self):
-        style=A.NSWindowStyleMaskBorderless|A.NSWindowStyleMaskNonactivatingPanel
-        self.hud=A.NSPanel.alloc().initWithContentRect_styleMask_backing_defer_(rect(0,0,300,58),style,A.NSBackingStoreBuffered,False)
-        self.hud.setOpaque_(False);self.hud.setBackgroundColor_(A.NSColor.clearColor());self.hud.setHasShadow_(True);self.hud.setHidesOnDeactivate_(False)
-        self.hud.setIgnoresMouseEvents_(True);self.hud.setLevel_(A.NSFloatingWindowLevel)
-        self.hud.setCollectionBehavior_(A.NSWindowCollectionBehaviorCanJoinAllSpaces|A.NSWindowCollectionBehaviorFullScreenAuxiliary)
-        glass=A.NSVisualEffectView.alloc().initWithFrame_(rect(0,0,300,58));glass.setMaterial_(A.NSVisualEffectMaterialHUDWindow)
-        glass.setBlendingMode_(A.NSVisualEffectBlendingModeBehindWindow);glass.setState_(A.NSVisualEffectStateActive)
-        glass.setWantsLayer_(True);glass.layer().setCornerRadius_(29);glass.layer().setMasksToBounds_(True);self.hud.setContentView_(glass)
-        self.wave=put(glass,Wave.alloc().initWithFrame_(rect(0,0,46,32)),18,13,46,32)
-        self.hud_label=put(glass,label("Listening",14,A.NSFontWeightSemibold),76,18,165,23)
-        self.hud_time=put(glass,label("00:00",12,secondary=True),245,18,45,23)
-
+        self.island=Island();self.hud=self.island.panel
     @objc.python_method
     def show_hud(self,message,seconds=0):
-        self.hud_label.setStringValue_(message);self.hud_time.setStringValue_("00:00" if message=="Listening" else "")
-        self.wave.active=message=="Listening";self.wave.level=0.
-        self.hud_until=time.monotonic()+seconds if seconds else 0.
-        if not self.hud.isVisible():
-            point=A.NSEvent.mouseLocation()
-            screen=next((s for s in A.NSScreen.screens() if s.frame().origin.x<=point.x<s.frame().origin.x+s.frame().size.width and s.frame().origin.y<=point.y<s.frame().origin.y+s.frame().size.height),A.NSScreen.mainScreen())
-            if screen:
-                f=screen.visibleFrame();self.hud.setFrameOrigin_((f.origin.x+(f.size.width-300)/2,f.origin.y+22))
-            self.hud_started=time.monotonic();self.hud.setAlphaValue_(0. if motion() else 1.);self.hud.orderFrontRegardless()
+        self.island.show(message,seconds)
 
     @objc.python_method
     def make_menu(self):
@@ -223,7 +213,7 @@ class Relay(NSObject):
         image=A.NSImage.imageWithSystemSymbolName_accessibilityDescription_("waveform","Relay")
         image.setTemplate_(True);self.item.button().setImage_(image)
         menu=A.NSMenu.alloc().initWithTitle_("Relay")
-        for title,sel in [("Open Relay","showAction:"),("Start / stop dictation","recordAction:"),("Cancel","cancelAction:"),("Retry recording","retryAction:"),("Open audio file…","audioAction:"),("Settings…","settingsAction:"),("Quit Relay","quitAction:")]:
+        for title,sel in [("Open Relay","showAction:"),("Start / stop dictation","recordAction:"),("Cancel","cancelAction:"),("Retry recording","retryAction:"),("Copy latest code","copyAction:"),("Open audio file…","audioAction:"),("Settings…","settingsAction:"),("Quit Relay","quitAction:")]:
             m=menu.addItemWithTitle_action_keyEquivalent_(title,sel,"");m.setTarget_(self)
         self.item.setMenu_(menu)
         main=A.NSMenu.alloc().initWithTitle_("Main");app=A.NSMenuItem.alloc().init();main.addItem_(app)
@@ -290,7 +280,7 @@ class Relay(NSObject):
             if hot:self.showAction_(None);self.say("Set up voice before using the shortcut.")
             else:self.setup_voice()
             return
-        self.hot=hot;self.retry=None;self.edit_snapshot=str(self.editor.string())
+        self.hot=hot;self.retry=None;self.edit_snapshot=str(self.editor.string());self.origin=foreground() if hot else None
         try:self.recorder.start(self.device)
         except Exception as e:self.say("Microphone unavailable. Check System Settings → Privacy & Security.");self.show_hud("Microphone unavailable",3);return
         self.state="recording";self.started=time.monotonic();self.refresh();self.say("Listening");self.show_hud("Listening")
@@ -323,13 +313,12 @@ class Relay(NSObject):
 
     def tick_(self,timer):
         now=time.monotonic()
-        if self.hud.isVisible():
-            self.hud.setAlphaValue_(min(1.,(now-self.hud_started)/.18) if motion() else 1.)
-            if self.hud_until and now>=self.hud_until:self.hud.orderOut_(None)
         if self.state=="recording":
-            elapsed=int(now-self.started);self.wave.level=min(1.,self.recorder.level()*5);self.wave.setNeedsDisplay_(True);self.workspace_wave.level=self.wave.level;self.workspace_wave.setNeedsDisplay_(True)
-            self.hud_time.setStringValue_(f"{elapsed//60:02d}:{elapsed%60:02d}")
+            elapsed=int(now-self.started);level=min(1.,self.recorder.level()*5)
+            self.workspace_wave.level=level;self.workspace_wave.setNeedsDisplay_(True)
+            self.island.tick(level,f"{elapsed//60:02d}:{elapsed%60:02d}")
             if elapsed>=MAX_SECONDS:self.stop()
+        else:self.island.tick()
         for _ in range(100):
             try:e=self.events.get_nowait()
             except queue.Empty:break
@@ -359,11 +348,12 @@ class Relay(NSObject):
                     self.warnings.extend(self.recognizer.last_diagnostics)
                     if self.recognizer.last_diagnostics:self.say("Review: "+self.recognizer.last_diagnostics[0])
                     if self.hot and self.settings.copy_after and not self.warnings and self.code:
-                        self.copyAction_(None);self.show_hud("Copied · paste in editor",2)
-                    else:self.show_hud("Review in Relay",2)
+                        self.copyAction_(None);self.show_hud("Copied · ⌘ V",2)
+                    else:
+                        self.show_hud("Review needed" if self.warnings else "Code ready",3)
 
     def showAction_(self,sender):
-        A.NSApplication.sharedApplication().activateIgnoringOtherApps_(True);self.window.makeKeyAndOrderFront_(None)
+        app=A.NSApplication.sharedApplication();app.setActivationPolicy_(A.NSApplicationActivationPolicyRegular);app.activateIgnoringOtherApps_(True);self.window.makeKeyAndOrderFront_(None)
     def recordAction_(self,sender):
         if self.state=="recording":self.stop()
         elif self.state=="idle":self.start()
@@ -454,7 +444,9 @@ class Relay(NSObject):
         self.hint.setStringValue_(shortcut_label(self.settings.shortcut,True)+("   ·   Enabled" if self.settings.global_hotkey else "   ·   Enable in Settings"))
         if old!=self.settings.model and installed(self.settings.model):self.submit("loading",lambda:self.recognizer.load(self.settings.model))
     def windowShouldClose_(self,window):
-        window.orderOut_(None);return False
+        window.orderOut_(None)
+        if self.settings.global_hotkey and installed(self.settings.model):A.NSApplication.sharedApplication().setActivationPolicy_(A.NSApplicationActivationPolicyAccessory)
+        return False
     @objc.python_method
     def shutdown(self):
         self.closing=True
@@ -471,4 +463,9 @@ class Relay(NSObject):
 
 def run():
     app=A.NSApplication.sharedApplication();app.setActivationPolicy_(A.NSApplicationActivationPolicyRegular);app.setApplicationIconImage_(brand_image())
-    relay=Relay.alloc().init().setup();relay.showAction_(None);app.run();return 0
+    relay=Relay.alloc().init().setup()
+    if installed(relay.settings.model) and relay.settings.global_hotkey:
+        app.setActivationPolicy_(A.NSApplicationActivationPolicyAccessory)
+        relay.show_hud("Relay ready · "+shortcut_label(relay.settings.shortcut,True),2.5)
+    else:relay.showAction_(None)
+    app.run();return 0

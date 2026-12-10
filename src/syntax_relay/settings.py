@@ -17,6 +17,8 @@ class Settings:
     copy_after: bool=False
     hotkey_behavior: str='hold'
     shortcut: str='ctrl-alt-space'
+    mac_island_v2: bool=False
+    insert_after: bool=False
 
     @classmethod
     def load(cls,path):
@@ -32,7 +34,9 @@ class Settings:
                    global_hotkey=data.get('global_hotkey') is True, auto_paste=False,
                    copy_after=data.get('copy_after') is True,
                    hotkey_behavior=data.get('hotkey_behavior') if data.get('hotkey_behavior') in ('hold','toggle') else 'hold',
-                   shortcut=data.get('shortcut') if data.get('shortcut') in SHORTCUTS else 'ctrl-alt-space')
+                   shortcut=data.get('shortcut') if data.get('shortcut') in SHORTCUTS else 'ctrl-alt-space',
+                   mac_island_v2=data.get('mac_island_v2') is True,
+                   insert_after=data.get('insert_after') is True)
 
     def save(self,path):
         path.parent.mkdir(parents=True,exist_ok=True)

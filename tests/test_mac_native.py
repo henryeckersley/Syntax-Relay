@@ -23,4 +23,7 @@ def test_native_workspace(tmp_path,monkeypatch):
         assert m.Settings.load(tmp_path/'settings.json').shortcut=='ctrl-shift-space'
         relay.show_hud("Listening")
         assert relay.hud.isVisible()
+        assert not relay.hud.isOpaque()
+        assert relay.hud.ignoresMouseEvents()
+        assert relay.hud.contentView().bounds().size.height==48
     finally:relay.shutdown()
