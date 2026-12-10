@@ -76,6 +76,8 @@ def _spoken_punctuation(text):
     This runs only after string/literal protection, before statement splitting.
     Ordinary commas (tuple/list/function separators) remain intact.
     """
+    # Some recognizers insert a comma between the two words of a command.
+    text=re.sub(r"\b(open|close|left|right)\s*,\s*(?=(?:parenthesis|parentheses|bracket|brackets|brace)\b)",r"\1 ",text,flags=re.I)
     text=re.sub(r"\s*,\s*(?=(?:open (?:parenthesis|bracket|brace)|close (?:parenthesis|bracket|brace)|colon|comma|equals?)\b)"," ",text,flags=re.I)
     text=re.sub(r"\b(open (?:parenthesis|bracket|brace)|close (?:parenthesis|bracket|brace)|colon|comma|equals?)\s*,\s*",r"\1 ",text,flags=re.I)
     text=re.sub(r"(?m)^(\s*(?:return|yield|raise|print|assert))\s*,\s*",r"\1 ",text,flags=re.I)
@@ -104,6 +106,8 @@ def _split(line):
         left=line[start:m.start()].strip(); right=line[m.start():].strip(); word=m[0].lower()
         if HEADER.match(left): left=re.sub(r"\s+then$","",left.rstrip(",.").rstrip(),flags=re.I)
         elif left.endswith("."): left=left[:-1].rstrip()
+        if word=="print" and left.endswith(",") and re.search(r"(?:=|\bequals\b)",left,re.I) and _depth(left)==0 and not re.match(r"^print\s*\(",right,re.I):
+            parts.append(left[:-1].rstrip());start=m.start();continue
         if word=="print" and re.search(r"(?:=|\bequals\b)",left,re.I) and re.search(r"\d\s*[-–—]\s*$",left) and not re.match(r"^print\s*\(",right,re.I):
             left=re.sub(r"\s*[-–—]\s*$","",left)
             parts.append(left);start=m.start();continue
@@ -225,6 +229,7 @@ def format_natural(source,*,indent_width=4):
     protected,values,warnings=_protect(source)
     if re.search(r"(?:=|\bequals\b)[^\n]*\d\s*[-–—]\s*print\s+(?!\s*\()",protected,re.I):
         warnings.append("Interpreted a dash before a bare print statement as a line boundary.")
+    protected=_spoken_punctuation(protected)
     for pattern,replacement in ALIASES: protected=re.sub(pattern,replacement,protected,flags=re.I)
     protected=_spoken_punctuation(protected)
     # Bare return following a completed line is ambiguous. Preserve the token as a

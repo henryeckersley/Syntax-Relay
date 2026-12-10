@@ -355,6 +355,8 @@ class Relay(NSObject):
                         self.pending_raw=value;self.source.setTitle_("New transcript");self.say("New transcript ready. Your edited code is preserved.");self.show_hud("Review in Relay",2);continue
                     try:self.format(value)
                     except Exception as exc:self.say("Review transcript: "+str(exc));self.raw=value;self.raw_view=True;self.editor.setString_(value);self.show_hud("Review transcript",3);continue
+                    self.warnings.extend(self.recognizer.last_diagnostics)
+                    if self.recognizer.last_diagnostics:self.say("Review: "+self.recognizer.last_diagnostics[0])
                     if self.hot and self.settings.copy_after and not self.warnings and self.code:
                         self.copyAction_(None);self.show_hud("Copied · paste in editor",2)
                     else:self.show_hud("Review in Relay",2)

@@ -178,7 +178,7 @@ def code_chunks(audio):
 
 
 class Recognizer:
-    def __init__(self): self._model=None; self._name=None
+    def __init__(self): self._model=None; self._name=None; self.last_diagnostics=()
     def load(self,name):
         if self._name==name and self._model is not None: return
         if not installed(name): raise RuntimeError(f'Model {name} is not installed. Use Install model first.')
@@ -193,6 +193,7 @@ class Recognizer:
         self._name=name
     def transcribe(self,audio,name='small.en',mode='text',vocabulary=''):
         import numpy as np
+        self.last_diagnostics=()
         if not isinstance(audio,np.ndarray): raise ValueError('Expected a decoded audio array')
         if isinstance(audio,np.ndarray):
             if audio.ndim!=1 or len(audio)>RATE*MAX_SECONDS: raise ValueError('Invalid recording')
@@ -201,8 +202,9 @@ class Recognizer:
         # Normalize quiet capture with capped gain, without clipping speech.
         peak=float(np.max(np.abs(audio)))
         if 0.003<=peak<0.2: audio=np.clip(audio*min(6.0,0.65/peak),-1,1).astype(np.float32,copy=False)
-        hints='Python, def, elif, variable, NumPy, API, JSON, parentheses, brackets, backslash, underscore, return, newline, equals, colon, range' if mode!='text' else ''
-        hints=', '.join(x for x in (hints,vocabulary[:500]) if x)
+        # Generic code hints were decoded as hallucinated trailing words on short speech.
+        # Only pass vocabulary explicitly entered by the user; never invent a prompt.
+        hints=vocabulary[:500].strip()
         options=dict(language="en",beam_size=5,word_timestamps=mode!="text",vad_filter=True,
                      vad_parameters={"threshold":0.35,"min_silence_duration_ms":500,"speech_pad_ms":400},
                      condition_on_previous_text=False,temperature=0.0,hotwords=hints or None)
@@ -215,21 +217,48 @@ class Recognizer:
             options["compression_ratio_threshold"]=2.2
             options["repetition_penalty"]=1.08
         chunks=code_chunks(audio) if mode=="python" else [(audio,False)]
-        results=[]
-        for chunk,pause in chunks:
-            if not len(chunk) or float(np.sqrt(np.mean(chunk*chunk)))<.0008: continue
-            segments,_=self._model.transcribe(chunk,**options)
-            segments=list(segments)
-            if not segments and len(chunk)>=RATE//3 and float(np.sqrt(np.mean(chunk*chunk)))>=0.004:
-                retry_options=dict(options,vad_filter=False)
-                retry,_=self._model.transcribe(chunk,**retry_options)
-                segments=[segment for segment in retry if getattr(segment,"no_speech_prob",1)<0.6 and getattr(segment,"avg_logprob",-10)>-1.2]
-            result=layout_words(segments,mode)
-            if mode!="text" and segments:
-                original=" ".join(s.text.strip() for s in segments).strip()
-                if re.sub(r"\s+","",original).casefold()!=re.sub(r"\s+","",result).casefold():
-                    result=original
-            if result:
-                if results: results.append("\n" if pause else " ")
-                results.append(result)
-        return "".join(results).strip()
+        def decode(config):
+            results=[];confidence=[]
+            for chunk,pause in chunks:
+                if not len(chunk) or float(np.sqrt(np.mean(chunk*chunk)))<.0008:continue
+                segments,_=self._model.transcribe(chunk,**config)
+                segments=list(segments)
+                if not segments and len(chunk)>=RATE//3 and float(np.sqrt(np.mean(chunk*chunk)))>=0.004:
+                    retry_options=dict(config,vad_filter=False)
+                    retry,_=self._model.transcribe(chunk,**retry_options)
+                    segments=[s for s in retry if getattr(s,"no_speech_prob",1)<0.6 and getattr(s,"avg_logprob",-10)>-1.2]
+                result=layout_words(segments,mode)
+                if mode!="text" and segments:
+                    original=" ".join(s.text.strip() for s in segments).strip()
+                    if re.sub(r"\s+","",original).casefold()!=re.sub(r"\s+","",result).casefold():result=original
+                if result:
+                    if results:results.append("\n" if pause else " ")
+                    results.append(result)
+                    confidence.extend(float(s.avg_logprob) for s in segments if hasattr(s,"avg_logprob"))
+            return "".join(results).strip(),sum(confidence)/len(confidence) if confidence else None
+        result,confidence=decode(options)
+        if mode=="python" and result and len(audio)<=RATE*25:
+            # Only retry syntax failures / low-confidence short recordings. Do not
+            # silently replace a complete valid program merely because another parses.
+            from .natural import format_natural
+            from .grammar import check_python_module
+            import difflib
+            try:
+                initial=format_natural(result)
+                invalid=bool(check_python_module(initial.text))
+            except (ValueError,RecursionError):invalid=True
+            if invalid:
+                alt_config=dict(options,beam_size=3,word_timestamps=False,hotwords=None,repetition_penalty=1.0,condition_on_previous_text=False)
+                alt,alt_confidence=decode(alt_config)
+                try:
+                    candidate=format_natural(alt)
+                    valid=bool(alt and candidate.text and not check_python_module(candidate.text))
+                except (ValueError,RecursionError):valid=False
+                before=re.findall(r"\w+|[^\s\w]",result.casefold());after=re.findall(r"\w+|[^\s\w]",alt.casefold())
+                agreement=difflib.SequenceMatcher(a=before,b=after,autojunk=False).ratio()
+                if valid and len(after)>=.65*len(before) and agreement>=.55 and (confidence is None or alt_confidence is None or alt_confidence>=confidence-.25):
+                    result,confidence=alt,alt_confidence
+                    self.last_diagnostics=("Recognition retried to recover a syntax error; review the result.",)
+        if confidence is not None and confidence<-.9:
+            self.last_diagnostics+=("Speech recognition was uncertain; check identifiers and missing words.",)
+        return result

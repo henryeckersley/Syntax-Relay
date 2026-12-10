@@ -265,13 +265,14 @@ class Window(QMainWindow):
             self.message('No speech detected. Retry the last recording from Dictation, or check the microphone.')
             if self.from_hotkey:self.hud.display('No speech detected',2000)
             return
-        self.retry_audio=None
         if self.output_dirty:
             self.raw.setPlainText(value); self.message('New transcript ready. Your edited code is preserved; choose Rebuild code to replace it.');
             if self.from_hotkey:self.hud.display('Review in Relay',2200)
             return
         self.raw.setPlainText(value); result=self.reformat()
-        if result is not None and self.settings.auto_paste and self.mode.currentData()!='python' and self.from_hotkey and not result.warnings and (self.mode.currentData() not in ('python','python-strict') or check_python(result.text) is None) and result.text and all(c.isprintable() for c in result.text) and len(result.text)<=2000:
+        diagnostics=self.recognizer.last_diagnostics
+        if diagnostics:self.message("Review: "+diagnostics[0])
+        if result is not None and self.settings.auto_paste and self.mode.currentData()!='python' and self.from_hotkey and not result.warnings and not diagnostics and (self.mode.currentData() not in ('python','python-strict') or check_python(result.text) is None) and result.text and all(c.isprintable() for c in result.text) and len(result.text)<=2000:
             try:
                 if external_target(self.origin) and allowed_editor(self.origin) and foreground()==self.origin:
                     QApplication.clipboard().setText(result.text)
@@ -279,7 +280,7 @@ class Window(QMainWindow):
             except Exception: pass
         if result is not None and self.from_hotkey and self.auto_copy.isChecked() and result.text and not result.warnings and (self.mode.currentData() not in ('python','python-strict') or check_python(result.text) is None):
             QApplication.clipboard().setText(result.text); self.message('Output copied. Review before pasting.'); self.hud.display('Copied · ready to paste',1600); return
-        if not result or not result.warnings: self.message('Transcription ready. Review or copy the output.')
+        if not diagnostics and (not result or not result.warnings): self.message('Transcription ready. Review or copy the output.')
         if self.from_hotkey:self.hud.display('Review in Relay',2200)
     def list_devices(self):
         try:

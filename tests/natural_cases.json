@@ -218,5 +218,17 @@
   {
     "spoken": "message equals quote hello, colon, world unquote",
     "expected": "message = \"hello, colon, world\""
+  },
+  {
+    "spoken": "x equals five, print x",
+    "expected": "x = 5\nprint(x)"
+  },
+  {
+    "spoken": "x equals 5,\nprint x",
+    "expected": "x = 5\nprint(x)"
+  },
+  {
+    "spoken": "def square open, parentheses, x close, parentheses colon return x times x",
+    "expected": "def square(x):\n    return x * x"
   }
 ]

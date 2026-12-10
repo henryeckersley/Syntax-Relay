@@ -35,6 +35,7 @@ export function natural(source,width=4){
   [/\b(?:end (?:if|for|while|function|class|try|with)|unindent|outdent|dedent)\b/gi,"\nRELAYDEDENT\n"],
   [/\b(?:indent|tab in)\b/gi,"\nRELAYINDENT\n"]
  ];
+ text=text.replace(/\b(open|close|left|right)\s*,\s*(?=(?:parenthesis|parentheses|bracket|brackets|brace)\b)/gi,"$1 ");
  for(const [p,v] of aliases)text=text.replace(p,v);
  text=text.replace(/\s*,\s*(?=(?:open (?:parenthesis|bracket|brace)|close (?:parenthesis|bracket|brace)|colon|comma|equals?)\b)/gi," ")
   .replace(/\b(open (?:parenthesis|bracket|brace)|close (?:parenthesis|bracket|brace)|colon|comma|equals?)\s*,\s*/gi,"$1 ")
@@ -49,6 +50,7 @@ export function natural(source,width=4){
   for(const m of line.matchAll(/\b(?:async\s+def|def|class|return|print|if|elif|else|for|while|try|except|finally|with|raise|assert|pass|break|continue|import|from|yield|set|let|increase|decrease)\b/gi)){
    if(m.index===start)continue;
    let left=line.slice(start,m.index).trim();const word=m[0].toLowerCase();const right=line.slice(m.index);if(header.test(left))left=left.replace(/[,\.]$/,"").trimEnd().replace(/\s+then$/i,"");else if(left.endsWith("."))left=left.slice(0,-1).trimEnd();
+   if(word==="print"&&left.endsWith(",")&&/(?:=|\bequals\b)/i.test(left)&&depth(left)===0&&!/^print\s*\(/i.test(right)){parts.push(left.slice(0,-1).trimEnd());start=m.index;continue;}
    if(word==="print"&&/(?:=|\bequals\b)/i.test(left)&&/\d\s*[-–—]\s*$/.test(left)&&!/^print\s*\(/i.test(right)){parts.push(left.replace(/\s*[-–—]\s*$/,""));start=m.index;warnings.push("Interpreted a dash before a bare print statement as a line boundary.");continue;}
    if(!left||depth(left)>0||!complete(left)||/^(?:return|yield|raise|assert|from|import|for|if|while|with|async)$/i.test(left))continue;
    if(word==="import"&&/^from\b/i.test(left)||word==="from"&&/^(?:raise|yield)\b/i.test(left))continue;
