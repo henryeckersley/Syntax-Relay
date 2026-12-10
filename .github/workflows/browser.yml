@@ -58,4 +58,5 @@ jobs:
           trap 'kill "$SERVER" || true' EXIT
           for i in $(seq 1 20); do curl -fsS http://127.0.0.1:8123/ >/dev/null && break; sleep 1; done
           espeak-ng -v en-us -s 140 -w /tmp/relay-voice.wav 'x equals five. print x.'
-          node web/speech.test.mjs /tmp/relay-voice.wav
+          espeak-ng -v en-us -s 135 -w /tmp/relay-nested.wav "def find underscore letter open parenthesis letter close parenthesis colon. For row in range five colon. For column in range five colon. If C I P H E R index row index column equals equals letter colon. Return row comma column."
+          node web/speech.test.mjs /tmp/relay-voice.wav /tmp/relay-nested.wav
