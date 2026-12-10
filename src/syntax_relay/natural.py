@@ -31,7 +31,7 @@ ALIASES = (
     (r"\b(?:define a function|define function|function named|function called)\b", "def"),
     (r"\b(?:otherwise|elsewise)\b", "else"),
     (r"\b(?:else if)\b", "elif"),
-    (r"\b(?:new paragraph|blank line)\b", "\n\n"),
+    (r"\b(?:new paragraph|blank line)\b", "\nRELAYBLANK\n"),
     (r"\b(?:new line|newline|line break|next line|press enter|hit enter|carriage return|enter|back\s*slash\s*n|slash\s*n|n\s*slash)\b|\\n", "\n"),
     (r"\b(?:end (?:if|for|while|function|class|try|with)|unindent|outdent|dedent)\b", "\nRELAYDEDENT\n"),
     (r"\b(?:reset indent|unindent all)\b", "\nRELAYRESET\n"),
@@ -63,8 +63,8 @@ def _protect(text):
             parsed=format_code(value); warnings.extend(parsed.warnings); return stash(parsed.text)
         body=re.sub(r"^(?:open quote|double quote|single quote|quote|quotation mark)\s*","",value,flags=re.I)
         body=re.sub(r"\s*(?:close quote|end quote|unquote|double quote|single quote|quote|quotation mark)$","",body,flags=re.I)
-        body=re.sub(r"\b(?:back\s*slash\s*n|slash\s*n|n\s*slash)\b|\\n","\n",body,flags=re.I)
-        body=re.sub(r"\b(?:back\s*slash\s*t|slash\s*t)\b|\\t","\t",body,flags=re.I)
+        body=re.sub(r"[ \t]*\b(?:back\s*slash\s*n|slash\s*n|n\s*slash)\b[ \t]*|\\n","\n",body,flags=re.I)
+        body=re.sub(r"[ \t]*\b(?:back\s*slash\s*t|slash\s*t)\b[ \t]*|\\t","\t",body,flags=re.I)
         return stash(json.dumps(body,ensure_ascii=False))
     return pattern.sub(replace,text),values,warnings
 
@@ -87,6 +87,7 @@ def _split(line):
     for m in re.finditer(r"\b(?:async\s+def|def|class|return|print|if|elif|else|for|while|try|except|finally|with|raise|assert|pass|break|continue|import|from|yield|set|let|increase|decrease)\b",line,re.I):
         if m.start()==start: continue
         left=line[start:m.start()].strip(); right=line[m.start():].strip(); word=m[0].lower()
+        if HEADER.match(left): left=left.rstrip(",.").rstrip()
         if not left or _depth(left)>0 or not _complete(left): continue
         # "return print(...)", "from x import y", and comprehension/ternary syntax.
         if re.fullmatch(r"(?:return|yield|raise|assert|from|import|for|if|while|with|async)",left,re.I): continue
@@ -129,7 +130,7 @@ def _render(line,known,values):
     line=re.sub(r"^(?:decrease|decrement)\s+(.+?)\s+by\s+","\\1 minus equals ",line,flags=re.I)
     line=re.sub(r"^function\s+","def ",line,flags=re.I)
     assign=re.match(r"^([A-Za-z_]\w*(?:\s+[A-Za-z_]\w*){0,4})\s+(?:equals|assign|equal sign|=)\s*(.*)$",line,re.I)
-    if assign and not HEADER.match(line) and assign[1].lower().split()[0] not in KEYWORDS:
+    if assign and not HEADER.match(line) and assign[1].lower().split()[0] not in KEYWORDS and assign[1].lower().split()[-1] not in {"plus","minus","times","divide","double","not"}:
         label=assign[1];name="_".join(label.split()) if " " in label else label
         if " " in label: name=name.lower();warnings.append("Inferred variable name "+name+".")
         known[label.lower()]=name;line=name+" equals "+_names(assign[2],known)
@@ -191,9 +192,9 @@ def format_natural(source,*,indent_width=4):
         raw=raw.strip()
         if not raw:
             if pending: continue
-            if chunks and chunks[-1]!="": chunks.append("")
+            pass
             continue
-        if raw in {"RELAYINDENT","RELAYDEDENT","RELAYRESET"}:
+        if raw in {"RELAYINDENT","RELAYDEDENT","RELAYRESET","RELAYBLANK"}:
             if pending:chunks.extend(_split(pending));pending=""
             chunks.append(raw);continue
         # A pause inside an unfinished expression does not force a newline.
@@ -203,6 +204,9 @@ def format_natural(source,*,indent_width=4):
     lines=[]; stack=[]; level=0; auto_indent=False; known={}
     for raw in chunks:
         if not raw:
+            if lines and lines[-1]!="":lines.append("")
+            continue
+        if raw=="RELAYBLANK":
             if lines and lines[-1]!="":lines.append("")
             continue
         if raw=="RELAYRESET":stack.clear();level=0;auto_indent=False;continue
