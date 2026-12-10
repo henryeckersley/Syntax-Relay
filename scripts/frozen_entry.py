@@ -42,7 +42,10 @@ def main():
             finally:
                 win.quit()
                 win.close()
-    from syntax_relay.desktop import run
+    if sys.platform=='darwin' and '--classic' not in sys.argv:
+        from syntax_relay.mac_native import run
+    else:
+        from syntax_relay.desktop import run
     return run()
 
 if __name__=="__main__":

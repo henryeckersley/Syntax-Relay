@@ -130,3 +130,7 @@ MIT-licensed original project code. The speech backend uses [faster-whisper](htt
 ## Guided real-world testing
 
 [Voice and interaction test sheet](docs/VOICE-TESTS.md): spoken Python examples, shortcut and focus tests, download and recovery checks, and a privacy-conscious feedback template. Test targets are not guaranteed recognition results.
+
+### Desktop interfaces
+
+On macOS, `syntax-relay app` opens the AppKit workspace and menu-bar utility, using the system appearance and native visual-effect material. `syntax-relay app --classic` opens the existing cross-platform workspace on Mac as a compatibility option. Windows and Linux retain the cross-platform desktop UI and shared local recognition and formatter. Browser and Windows ARM support remain subject to the documented limitations. Native Mac UI is a development revision until its device and packaged tests pass.

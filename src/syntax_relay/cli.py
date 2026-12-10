@@ -8,14 +8,17 @@ from .natural import format_natural
 def main(argv=None):
     parser=argparse.ArgumentParser(prog='syntax-relay',description='Local speech and spoken syntax.')
     sub=parser.add_subparsers(dest='command')
-    sub.add_parser('app',help='Launch desktop workspace')
+    app=sub.add_parser('app',help='Launch desktop workspace'); app.add_argument('--classic',action='store_true',help='Use the cross-platform compatibility interface')
     model=sub.add_parser('install-model',help='Explicitly download recognition model'); model.add_argument('name',choices=MODELS)
     fmt=sub.add_parser('format',help='Format text or stdin without a speech model'); fmt.add_argument('text',nargs='?'); fmt.add_argument('--mode',choices=['python','generic','text'],default='python'); fmt.add_argument('--indent',type=int,default=4); fmt.add_argument('--natural',action='store_true',help='Infer spoken Python statement boundaries and indentation'); check=fmt.add_mutually_exclusive_group(); check.add_argument('--check',action='store_true',help='Parse a Python snippet'); check.add_argument('--check-module',action='store_true',help='Compile a complete Python module without executing it')
     tr=sub.add_parser('transcribe',help='Transcribe an existing local audio file'); tr.add_argument('path'); tr.add_argument('--model',choices=MODELS,default='base.en'); tr.add_argument('--mode',choices=['python','generic','text'],default='python')
     args=parser.parse_args(argv)
     try:
         if args.command in (None,'app'):
-            from .desktop import run
+            if sys.platform=='darwin' and not getattr(args,'classic',False):
+                from .mac_native import run
+            else:
+                from .desktop import run
             return run()
         if args.command=='install-model': print(install_model(args.name)); return 0
         if args.command=='format':

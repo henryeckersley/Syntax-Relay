@@ -1,0 +1,21 @@
+import sys
+import pytest
+pytestmark=pytest.mark.skipif(sys.platform!="darwin",reason="AppKit is macOS-only")
+
+def test_native_workspace(tmp_path,monkeypatch):
+    from syntax_relay import mac_native as m
+    monkeypatch.setenv("SYNTAX_RELAY_MODELS",str(tmp_path/"models"))
+    app=m.A.NSApplication.sharedApplication()
+    relay=m.Relay.alloc().init().setup(tmp_path/"settings.json")
+    try:
+        assert relay.window.contentView().isKindOfClass_(m.A.NSVisualEffectView)
+        relay.sampleAction_(None)
+        assert str(relay.editor.string())=="def square(x):\n    return x * x"
+        relay.sourceAction_(None);assert relay.raw_view
+        relay.sourceAction_(None);assert not relay.raw_view
+        assert str(relay.editor.string())=="def square(x):\n    return x * x"
+        relay.settingsAction_(None);assert relay.preferences is not None
+        relay.saveAction_(None)
+        relay.show_hud("Listening")
+        assert relay.hud.isVisible()
+    finally:relay.shutdown()
