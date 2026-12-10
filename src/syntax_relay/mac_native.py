@@ -13,7 +13,8 @@ from .speech import Recorder, Recognizer, MODELS, installed, install_model, MAX_
 from .settings import Settings, settings_path
 from .natural import format_natural
 from .grammar import transform, check_python_module
-from .hotkey import listen, SHORTCUTS, shortcut_label
+from .hotkey import SHORTCUTS, shortcut_label
+from .mac_hotkey import listen
 
 def rect(x,y,w,h): return NSMakeRect(x,y,w,h)
 def label(s,size=13,weight=A.NSFontWeightRegular,secondary=False):
@@ -258,8 +259,8 @@ class Relay(NSObject):
         if self.listener:self.listener.stop();self.listener=None
         if value:
             try:self.listener=listen(lambda:self.events.put(("start",)),lambda:self.events.put(("stop",)),self.settings.shortcut)
-            except Exception:
-                self.settings.global_hotkey=False;self.save();self.say("Shortcut needs Accessibility / Input Monitoring permission.");return False
+            except Exception as exc:
+                self.settings.global_hotkey=False;self.save();self.say(str(exc));self.hint.setStringValue_("Choose another shortcut in Settings");return False
         self.settings.global_hotkey=value;self.save();self.hint.setStringValue_(shortcut_label(self.settings.shortcut,True)+("   ·   Enabled" if value else "   ·   Enable in Settings"));return True
 
     @objc.python_method
@@ -422,7 +423,7 @@ class Relay(NSObject):
             self.chord=put(root,A.NSPopUpButton.alloc().initWithFrame_pullsDown_(rect(0,0,1,1),False),178,266,280,28)
             self.chord.addItemsWithTitles_([shortcut_label(x,True) for x in SHORTCUTS])
             self.shortcut=put(root,checkbox("Enable global dictation",self,"saveAction:"),24,233,434,24)
-            put(root,button("Keyboard permissions",self,"permissionAction:"),270,229,188,28)
+            put(root,label("No keyboard monitoring",11,secondary=True),278,234,180,20)
             self.toggle=put(root,checkbox("Press once to start, again to stop",self,"saveAction:"),24,203,434,24)
             self.autocopy=put(root,checkbox("Copy valid code automatically after shortcut",self,"saveAction:"),24,173,434,24)
             put(root,label("Microphone",13),24,135,150,22)

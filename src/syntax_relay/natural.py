@@ -232,6 +232,20 @@ def format_natural(source,*,indent_width=4):
     protected=_spoken_punctuation(protected)
     for pattern,replacement in ALIASES: protected=re.sub(pattern,replacement,protected,flags=re.I)
     protected=_spoken_punctuation(protected)
+    # Recover a common phonetic fragment of "def" only if the remainder is
+    # an explicit signature and there is evidence of a function body. Surface
+    # the ambiguity rather than silently treating it as a confirmed word.
+    signature=r"(?im)^(\s*)(?:f|deaf|left|depth|deff)\s+([A-Za-z_]\w*(?:\s+[A-Za-z_]\w*)*?)\s+(?:open parenthesis|\()\s*[^()\n]*?(?:close parenthesis|\))\s*(?:colon|:)"
+    if re.search(r"\b(?:return|yield)\b",protected,re.I):
+        protected,n=re.subn(signature,lambda m:m[1]+"def "+m[0][len(m[1]):].split(None,1)[1],protected)
+        if n:warnings.append("Interpreted an uncertain function-header word as def; review it.")
+    # A spelled sequence with an explicit spoken index is very different from
+    # ordinary subtraction. Preserve ordinary arithmetic everywhere else.
+    spelled=r"\b[a-zA-Z](?:\s*[-–—]\s*[a-zA-Z]){3,}(?=\s+(?:index|subscript|at index)\b)"
+    def join_spelled(m):
+        if m[0].islower() or not m[0].isupper():warnings.append("Interpreted spelled letters as an uppercase identifier; verify its case.")
+        return re.sub(r"[^A-Za-z]","",m[0]).upper()
+    protected=re.sub(spelled,join_spelled,protected)
     # Bare return following a completed line is ambiguous. Preserve the token as a
     # keyword inside a function; treat an explicit trailing keyboard command as
     # a boundary elsewhere and report the choice.

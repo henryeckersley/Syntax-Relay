@@ -62,7 +62,7 @@ function codeChunks(audio){
   let cut=lo,best=Infinity;
   for(let p=lo;p<=hi;p+=step){const level=rms(p-step,p+step);if(level<best){best=level;cut=p;}}
   const pause=best<=Math.max(.0025,rms(start,hi)*.12);
-  if(!pause)cut=Math.min(start+RATE*12,audio.length);
+  if(!pause)break;
   chunks.push([audio.subarray(start,cut),previousPause]);start=cut;previousPause=pause;
  }
  chunks.push([audio.subarray(start),previousPause]);return chunks;
@@ -88,14 +88,15 @@ self.onmessage=async ({data})=>{
      let sum=0;for(const x of chunk)sum+=x*x;
      if(!chunk.length||Math.sqrt(sum/chunk.length)<.0008)continue;
      const options={chunk_length_s:25,stride_length_s:4,return_timestamps:mode==="python"?"word":true,do_sample:false,num_beams:3,max_new_tokens:Math.min(350,Math.max(32,Math.ceil(Math.min(duration,30)*12)))};
+     const padded=new Float32Array(chunk.length+Math.floor(RATE*.65));padded.set(chunk,RATE/4);
      let result, output;
-     try{result=await recognizer(chunk,options);output=transcript(result,mode);}catch(e){if(options.return_timestamps!=="word")throw e;}
+     try{result=await recognizer(padded,options);output=transcript(result,mode);}catch(e){if(options.return_timestamps!=="word")throw e;}
      if(!output||looping(output,duration)){
-       result=await recognizer(chunk,{...options,return_timestamps:true,num_beams:1,repetition_penalty:1.15});
+       result=await recognizer(padded,{...options,return_timestamps:true,num_beams:1,repetition_penalty:1.15});
        output=transcript(result,mode);
      }
      if(looping(output,duration)){
-       result=await recognizer(chunk,{...options,return_timestamps:false,num_beams:1,repetition_penalty:1.2,no_repeat_ngram_size:5});
+       result=await recognizer(padded,{...options,return_timestamps:false,num_beams:1,repetition_penalty:1.2,no_repeat_ngram_size:5});
        output=String(result.text||"").trim();
      }
      if(looping(output,duration))throw Error("Speech decoder returned repetitive text. Retry with a different model or a shorter recording.");

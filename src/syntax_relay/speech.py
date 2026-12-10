@@ -154,8 +154,9 @@ def layout_words(segments, mode="python", pause=0.75):
 def code_chunks(audio):
     """Split longer code dictation at quiet valleys without losing samples.
 
-    Every sample belongs to exactly one chunk. A soft pause may become a
-    candidate statement boundary; a hard cut never creates a newline.
+    Every sample belongs to exactly one chunk. Only a measured quiet valley
+    can create a boundary. If there is no such valley, let Whisper handle the
+    continuous audio instead of cutting a word in half.
     """
     import numpy as np
     if len(audio)<=RATE*12:
@@ -170,12 +171,17 @@ def code_chunks(audio):
         level,cut=min(scored,key=lambda pair:pair[0])
         typical=float(np.sqrt(np.mean(audio[start:hi]**2)))
         pause=level<=max(.0025,typical*.12)
-        if not pause: cut=min(start+RATE*12,len(audio))
+        if not pause: break
         result.append((audio[start:cut],previous_pause))
         start=cut;previous_pause=pause
     result.append((audio[start:],previous_pause))
     return result
 
+
+def pad_capture(audio):
+    """Retain all captured samples and give the recognizer boundary context."""
+    import numpy as np
+    return np.pad(audio,(RATE//4,RATE*2//5),mode="constant").astype(np.float32,copy=False)
 
 class Recognizer:
     def __init__(self): self._model=None; self._name=None; self.last_diagnostics=()
@@ -221,11 +227,12 @@ class Recognizer:
             results=[];confidence=[]
             for chunk,pause in chunks:
                 if not len(chunk) or float(np.sqrt(np.mean(chunk*chunk)))<.0008:continue
-                segments,_=self._model.transcribe(chunk,**config)
+                padded=pad_capture(chunk)
+                segments,_=self._model.transcribe(padded,**config)
                 segments=list(segments)
                 if not segments and len(chunk)>=RATE//3 and float(np.sqrt(np.mean(chunk*chunk)))>=0.004:
                     retry_options=dict(config,vad_filter=False)
-                    retry,_=self._model.transcribe(chunk,**retry_options)
+                    retry,_=self._model.transcribe(padded,**retry_options)
                     segments=[s for s in retry if getattr(s,"no_speech_prob",1)<0.6 and getattr(s,"avg_logprob",-10)>-1.2]
                 result=layout_words(segments,mode)
                 if mode!="text" and segments:
