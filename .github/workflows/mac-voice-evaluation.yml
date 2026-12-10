@@ -1,0 +1,28 @@
+name: Mac system voice evaluation
+on:
+  push:
+    branches: [voice-model-evaluation]
+    paths:
+      - 'qa/mac_voice_quality.py'
+      - '.github/workflows/mac-voice-evaluation.yml'
+permissions:
+  contents: read
+jobs:
+  voice:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install local recognition
+        run: python -m pip install --only-binary=:all: '.[speech]'
+      - name: Test actual system-generated speech
+        run: python qa/mac_voice_quality.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mac-voice-quality
+          path: mac-voice-quality.json
+          if-no-files-found: warn
