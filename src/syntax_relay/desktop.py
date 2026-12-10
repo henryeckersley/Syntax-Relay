@@ -8,6 +8,7 @@ from PySide6.QtCore import Qt, Signal, QObject, QTimer
 from PySide6.QtGui import QFont, QIcon, QPixmap, QPainter, QColor, QPen
 from PySide6.QtWidgets import (QApplication,QMainWindow,QWidget,QVBoxLayout,QHBoxLayout,QLabel,QPushButton,QComboBox,QPlainTextEdit,QCheckBox,QLineEdit,QSpinBox,QProgressBar,QSystemTrayIcon,QMenu,QFileDialog,QMessageBox)
 from .grammar import transform,check_python,MAX_INPUT
+from .natural import format_natural
 from .speech import Recorder,Recognizer,MODELS,installed,install_model,MAX_SECONDS
 from .settings import Settings,settings_path
 from .hotkey import listen
@@ -34,12 +35,12 @@ class Window(QMainWindow):
         root=QWidget(); self.setCentralWidget(root); layout=QVBoxLayout(root); layout.setContentsMargins(26,22,26,22); layout.setSpacing(12)
         top=QHBoxLayout(); title=QLabel('Syntax Relay'); title.setObjectName('brand'); top.addWidget(title); top.addStretch(); local=QLabel('LOCAL  /  NO ACCOUNT'); local.setObjectName('eyebrow'); top.addWidget(local); layout.addLayout(top)
         sub=QLabel('Speak in code. Keep control of what gets inserted.'); sub.setObjectName('muted'); layout.addWidget(sub)
-        controls=QHBoxLayout(); self.mode=QComboBox(); self.mode.addItem('Python','python'); self.mode.addItem('Generic code','generic'); self.mode.addItem('Plain dictation','text'); self.mode.setCurrentIndex(self.mode.findData(self.settings.mode)); controls.addWidget(self.mode,1)
+        controls=QHBoxLayout(); self.mode=QComboBox(); self.mode.addItem('Python · natural','python'); self.mode.addItem('Python · exact commands','python-strict'); self.mode.addItem('Generic code','generic'); self.mode.addItem('Plain dictation','text'); self.mode.setCurrentIndex(self.mode.findData(self.settings.mode)); controls.addWidget(self.mode,1)
         self.model=QComboBox(); self.model.addItems(list(MODELS)); self.model.setCurrentText(self.settings.model); controls.addWidget(self.model,1)
         self.install=QPushButton('Install model'); self.install.clicked.connect(self.download); controls.addWidget(self.install); layout.addLayout(controls)
         recrow=QHBoxLayout(); self.record=QPushButton('Start recording'); self.record.setObjectName('record'); self.record.clicked.connect(self.toggle); recrow.addWidget(self.record,2); self.cancel=QPushButton('Cancel'); self.cancel.clicked.connect(self.abort); recrow.addWidget(self.cancel); self.file=QPushButton('Audio file…'); self.file.clicked.connect(self.open_file); recrow.addWidget(self.file); layout.addLayout(recrow)
         self.meter=QProgressBar(); self.meter.setRange(0,100); self.meter.setTextVisible(False); layout.addWidget(self.meter); self.status=QLabel(); self.status.setObjectName('status'); self.status.setWordWrap(True); layout.addWidget(self.status)
-        split=QHBoxLayout(); left=QVBoxLayout(); right=QVBoxLayout(); a=QLabel('01  /  SPOKEN TRANSCRIPT'); a.setObjectName('eyebrow'); left.addWidget(a); self.raw=QPlainTextEdit(); self.raw.setUndoRedoEnabled(True); self.raw.setPlaceholderText('def square open parenthesis x close parenthesis colon new line indent return x times x'); left.addWidget(self.raw); b=QLabel('02  /  EDITABLE OUTPUT'); b.setObjectName('eyebrow'); right.addWidget(b); self.output=QPlainTextEdit(); mono=QFont('Menlo' if sys.platform=='darwin' else 'Consolas' if sys.platform=='win32' else 'monospace',13); mono.setStyleHint(QFont.StyleHint.Monospace); self.output.setFont(mono); self.output.setPlaceholderText('Your formatted code appears here.'); right.addWidget(self.output); split.addLayout(left,1); split.addLayout(right,1); layout.addLayout(split,1)
+        split=QHBoxLayout(); left=QVBoxLayout(); right=QVBoxLayout(); a=QLabel('01  /  SPOKEN TRANSCRIPT'); a.setObjectName('eyebrow'); left.addWidget(a); self.raw=QPlainTextEdit(); self.raw.setUndoRedoEnabled(True); self.raw.setPlaceholderText('def square x, return x times x'); left.addWidget(self.raw); b=QLabel('02  /  EDITABLE OUTPUT'); b.setObjectName('eyebrow'); right.addWidget(b); self.output=QPlainTextEdit(); mono=QFont('Menlo' if sys.platform=='darwin' else 'Consolas' if sys.platform=='win32' else 'monospace',13); mono.setStyleHint(QFont.StyleHint.Monospace); self.output.setFont(mono); self.output.setPlaceholderText('Your formatted code appears here.'); right.addWidget(self.output); split.addLayout(left,1); split.addLayout(right,1); layout.addLayout(split,1)
         actions=QHBoxLayout(); self.format=QPushButton('Format transcript'); self.format.clicked.connect(self.reformat); actions.addWidget(self.format); self.copy=QPushButton('Copy output'); self.copy.clicked.connect(self.copy_output); actions.addWidget(self.copy); self.clear=QPushButton('Clear'); self.clear.clicked.connect(self.clear_text); actions.addWidget(self.clear); actions.addStretch(); self.validation=QLabel(''); self.validation.setWordWrap(True); actions.addWidget(self.validation,1); layout.addLayout(actions)
         prefs=QHBoxLayout(); self.hotkey=QCheckBox('Global hold shortcut'); self.hotkey.setToolTip('Control + Option/Alt + Space. Requires system keyboard permissions.'); self.hotkey.toggled.connect(self.hotkey_changed); prefs.addWidget(self.hotkey); self.auto=QCheckBox('Auto-paste single line'); self.auto.setToolTip('Only after global dictation, in TextEdit or Notepad. Multiline code is copied only if enabled.'); self.auto.setEnabled(sys.platform in ('darwin','win32')); self.auto.toggled.connect(self.auto_changed); prefs.addWidget(self.auto); self.auto_copy=QCheckBox('Copy after shortcut'); self.auto_copy.setToolTip('Replace clipboard with successful output after global dictation. Off by default each session.'); prefs.addWidget(self.auto_copy); prefs.addStretch(); prefs.addWidget(QLabel('Indent')); self.indent=QSpinBox(); self.indent.setRange(1,8); self.indent.setValue(self.settings.indent); prefs.addWidget(self.indent); layout.addLayout(prefs)
         self.vocab=QLineEdit(self.settings.vocabulary); self.vocab.setMaxLength(500); self.vocab.setPlaceholderText('Vocabulary hints (optional): pandas, HTTP, myVariable'); layout.addWidget(self.vocab)
@@ -116,7 +117,7 @@ class Window(QMainWindow):
         self.from_hotkey=hotkey; self.overflow=False
         try: self.recorder.start()
         except Exception: self.message('Microphone unavailable. Check permissions and the default input device.'); return
-        self.state='recording'; self.record_started=time.monotonic(); self.seconds=0; self.update_controls(); self.timer.start(); self.message('Recording · release shortcut or stop to transcribe.')
+        self.state='recording'; self.record_started=time.monotonic(); self.seconds=0; self.update_controls(); self.timer.start(); self.message('Listening · pause between statements; say return when you mean return.')
     def tick(self):
         self.seconds=time.monotonic()-self.record_started; self.meter.setValue(min(100,int(self.recorder.level()*350)))
         if self.seconds>=MAX_SECONDS: self.finish()
@@ -154,7 +155,7 @@ class Window(QMainWindow):
         if kind=='loading': self.ready_message(); return
         if not value: self.message('No speech detected.'); return
         self.raw.setPlainText(value); result=self.reformat()
-        if result is not None and self.settings.auto_paste and self.from_hotkey and not result.warnings and (self.mode.currentData()!='python' or check_python(result.text) is None) and result.text and all(c.isprintable() for c in result.text) and len(result.text)<=2000:
+        if result is not None and self.settings.auto_paste and self.mode.currentData()!='python' and self.from_hotkey and not result.warnings and (self.mode.currentData() not in ('python','python-strict') or check_python(result.text) is None) and result.text and all(c.isprintable() for c in result.text) and len(result.text)<=2000:
             try:
                 if external_target(self.origin) and allowed_editor(self.origin) and foreground()==self.origin:
                     QApplication.clipboard().setText(result.text)
@@ -164,14 +165,14 @@ class Window(QMainWindow):
             QApplication.clipboard().setText(result.text); self.message('Output copied. Review before pasting.'); return
         if not result or not result.warnings: self.message('Transcription ready. Review or copy the output.')
     def reformat(self):
-        try: result=transform(self.raw.toPlainText(),self.mode.currentData(),indent_width=self.indent.value())
+        try: result=(format_natural(self.raw.toPlainText(),indent_width=self.indent.value()) if self.mode.currentData()=='python' else transform(self.raw.toPlainText(),'python' if self.mode.currentData()=='python-strict' else self.mode.currentData(),indent_width=self.indent.value()))
         except ValueError as exc: self.message(str(exc)); return None
         self.output.setPlainText(result.text); self.validate()
         self.message(' · '.join(result.warnings) if result.warnings else 'Output ready.'); return result
     def validate(self):
         text=self.output.toPlainText()
-        error=check_python(text) if self.mode.currentData()=='python' else None
-        self.validation.setText(error or ('Parses as Python' if text and self.mode.currentData()=='python' else ''))
+        error=check_python(text) if self.mode.currentData() in ('python','python-strict') else None
+        self.validation.setText(error or ('Parses as Python' if text and self.mode.currentData() in ('python','python-strict') else ''))
     def copy_output(self):
         text=self.output.toPlainText()
         if text: QApplication.clipboard().setText(text); self.message('Copied to clipboard.')
