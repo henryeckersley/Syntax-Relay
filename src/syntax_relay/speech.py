@@ -56,8 +56,8 @@ class Recorder:
         rates=[RATE]
         try:
             native=int(sd.query_devices(device,'input')['default_samplerate'])
-            if 8000<=native<=96000 and native!=RATE: rates.append(native)
-        except (AttributeError,TypeError,ValueError,RuntimeError,OSError): pass
+            if 8000<=native<=96000 and native!=RATE: rates.insert(0,native)
+        except Exception: pass
         for rate in rates:
             self.sample_rate=rate; self.max_samples=rate*self.max_seconds
             self._buffer=np.empty(self.max_samples,dtype=np.float32); self._length=0; self._overflow=False; self._accept=True
@@ -67,7 +67,9 @@ class Recorder:
                 stream.start(); self._stream=stream; return
             except Exception:
                 self._accept=False; self._buffer=None
-                if stream is not None: stream.close()
+                if stream is not None:
+                    try: stream.close()
+                    except Exception: pass
                 if rate==rates[-1]: raise
 
     def _callback(self, indata, frames, _time, status):
@@ -114,7 +116,7 @@ def select_compute_type(supported):
 
 def layout_words(segments, mode="python", pause=0.75):
     """Use actual word timing rather than requiring a spoken newline command."""
-    if mode=="text": return "".join(s.text for s in segments).strip()
+    if mode in ("text","python-strict"): return "".join(s.text for s in segments).strip()
     parts=[]; previous=None
     for segment in segments:
         words=getattr(segment,"words",None)
