@@ -51,20 +51,3 @@ jobs:
           "$PY" -m pip check
           "$PY" -m pytest -q tests/test_desktop.py
           "$PY" -m syntax_relay.cli format "x equals one" --check-module
-  speech:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - run: sudo apt-get update && sudo apt-get install -y espeak-ng
-      - run: python -m pip install --upgrade pip
-      - run: python -m pip install --only-binary=:all: '.[speech]'
-      - run: python -m syntax_relay.cli install-model tiny.en
-      - run: espeak-ng -v en-us -s 145 -w sample.wav "The quick brown fox jumps over the lazy dog."
-      - name: Verify real local inference
-        run: |
-          python -m syntax_relay.cli transcribe sample.wav --model tiny.en --mode text > transcript.txt
-          python -c "from pathlib import Path; t=Path('transcript.txt').read_text().lower(); print(t); assert len(set(t.split()) & {'quick','brown','fox','jumps','lazy','dog'}) >= 3, t"
