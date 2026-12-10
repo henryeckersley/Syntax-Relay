@@ -139,6 +139,32 @@ def layout_words(segments, mode="python", pause=0.75):
     return "".join(parts).strip()
 
 
+def code_chunks(audio):
+    """Split longer code dictation at quiet valleys without losing samples.
+
+    Every sample belongs to exactly one chunk. A soft pause may become a
+    candidate statement boundary; a hard cut never creates a newline.
+    """
+    import numpy as np
+    if len(audio)<=RATE*12:
+        return [(audio,False)]
+    result=[]; start=0; previous_pause=False; step=RATE//10
+    while len(audio)-start>RATE*12:
+        lo=start+RATE*6; hi=min(start+RATE*12,len(audio)-RATE*3)
+        if hi<=lo: break
+        positions=range(lo,hi+1,step)
+        # Choose a valley of at least 200 ms, not the quietest individual sample.
+        scored=[(float(np.sqrt(np.mean(audio[p-step:p+step]**2))),p) for p in positions]
+        level,cut=min(scored,key=lambda pair:pair[0])
+        typical=float(np.sqrt(np.mean(audio[start:hi]**2)))
+        pause=level<=max(.0025,typical*.12)
+        if not pause: cut=min(start+RATE*12,len(audio))
+        result.append((audio[start:cut],previous_pause))
+        start=cut;previous_pause=pause
+    result.append((audio[start:],previous_pause))
+    return result
+
+
 class Recognizer:
     def __init__(self): self._model=None; self._name=None
     def load(self,name):
@@ -172,19 +198,25 @@ class Recognizer:
         # letters, short identifiers and quiet first words for non-speech.
         if mode!="text":
             options["vad_filter"]=False
-            options["initial_prompt"]="Python code dictation: def, for row in range, index, equals equals, return, underscore, colon."
+            options["initial_prompt"]="Python source code, identifiers, indentation, parentheses, brackets, underscores and operators."
             options["compression_ratio_threshold"]=2.2
             options["repetition_penalty"]=1.08
-        segments,_=self._model.transcribe(audio,**options)
-        segments=list(segments)
-        # Recover speech clipped by VAD; no retry on silent input.
-        if not segments and len(audio)>=RATE//3 and float(np.sqrt(np.mean(audio*audio)))>=0.004:
-            options["vad_filter"]=False
-            retry,_=self._model.transcribe(audio,**options)
-            segments=[segment for segment in retry if getattr(segment,"no_speech_prob",1)<0.6 and getattr(segment,"avg_logprob",-10)>-1.2]
-        result=layout_words(segments,mode)
-        if mode!="text" and segments:
-            original=" ".join(s.text.strip() for s in segments).strip()
-            if re.sub(r"\s+","",original).casefold()!=re.sub(r"\s+","",result).casefold():
-                result=original
-        return result
+        chunks=code_chunks(audio) if mode=="python" else [(audio,False)]
+        results=[]
+        for chunk,pause in chunks:
+            if not len(chunk) or float(np.sqrt(np.mean(chunk*chunk)))<.0008: continue
+            segments,_=self._model.transcribe(chunk,**options)
+            segments=list(segments)
+            if not segments and len(chunk)>=RATE//3 and float(np.sqrt(np.mean(chunk*chunk)))>=0.004:
+                retry_options=dict(options,vad_filter=False)
+                retry,_=self._model.transcribe(chunk,**retry_options)
+                segments=[segment for segment in retry if getattr(segment,"no_speech_prob",1)<0.6 and getattr(segment,"avg_logprob",-10)>-1.2]
+            result=layout_words(segments,mode)
+            if mode!="text" and segments:
+                original=" ".join(s.text.strip() for s in segments).strip()
+                if re.sub(r"\s+","",original).casefold()!=re.sub(r"\s+","",result).casefold():
+                    result=original
+            if result:
+                if results: results.append("\n" if pause else " ")
+                results.append(result)
+        return "".join(results).strip()

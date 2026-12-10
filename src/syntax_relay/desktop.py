@@ -51,14 +51,14 @@ class Events(QObject):
     start=Signal(); stop=Signal(); done=Signal(int,str,object,object)
 
 
-def icon():
-    p=QPixmap(128,128);p.fill(Qt.GlobalColor.transparent)
+def icon(size=128):
+    p=QPixmap(size,size);p.fill(Qt.GlobalColor.transparent)
     painter=QPainter(p);painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-    painter.setPen(Qt.PenStyle.NoPen);painter.setBrush(QColor("#c8bcff"));painter.drawRoundedRect(0,0,128,128,28,28)
-    painter.scale(.25,.25)
+    painter.scale(size/512,size/512)
+    painter.setPen(Qt.PenStyle.NoPen);painter.setBrush(QColor("#1766cc"));painter.drawRoundedRect(0,0,512,512,112,112)
     path=QPainterPath();path.moveTo(119,119);path.lineTo(277,119);path.cubicTo(343,119,387,160,387,220);path.cubicTo(387,268,357,303,310,315);path.lineTo(392,393);path.lineTo(311,393);path.lineTo(229,312);path.lineTo(195,312);path.lineTo(195,393);path.lineTo(119,393);path.closeSubpath()
     hole=QPainterPath();hole.moveTo(195,185);hole.lineTo(269,185);hole.cubicTo(295,185,310,197,310,216);hole.cubicTo(310,235,294,247,269,247);hole.lineTo(195,247);hole.closeSubpath()
-    painter.setBrush(QColor("#27203d"));painter.drawPath(path.subtracted(hole));painter.end();return QIcon(p)
+    painter.setBrush(QColor("#ffffff"));painter.drawPath(path.subtracted(hole));painter.end();return QIcon(p)
 
 class RecordingHUD(QWidget):
     """Non-activating indicator for dictation from another application."""

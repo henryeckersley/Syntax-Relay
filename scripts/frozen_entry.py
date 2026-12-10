@@ -4,6 +4,22 @@ import tempfile
 from pathlib import Path
 
 def main():
+    if "--speech-test" in sys.argv:
+        # Explicit release test; no user audio, no code execution.
+        import json
+        import os
+        from syntax_relay.speech import Recognizer,install_model
+        from syntax_relay.file_audio import read_audio
+        from syntax_relay.natural import format_natural
+        fixture=Path(sys.argv[sys.argv.index("--speech-test")+1])
+        report=Path(sys.argv[sys.argv.index("--speech-test")+2])
+        with tempfile.TemporaryDirectory() as tmp:
+            os.environ["SYNTAX_RELAY_MODELS"]=str(Path(tmp)/"models")
+            install_model("small.en")
+            raw=Recognizer().transcribe(read_audio(fixture),"small.en","python")
+            result=format_natural(raw)
+            report.write_text(json.dumps({"raw":raw,"code":result.text,"warnings":list(result.warnings)},ensure_ascii=False),encoding="utf-8")
+        return 0
     if "--self-test" in sys.argv:
         import os
         os.environ.setdefault("QT_QPA_PLATFORM","offscreen")
@@ -19,6 +35,9 @@ def main():
             try:
                 win.raw.setPlainText("x equals one")
                 if win.reformat().text!="x = 1": return 2
+                win.raw.setPlainText("def find underscore letter open parenthesis letter close parenthesis colon for row in range five colon for column in range five colon if C-I-P-H-E-R index row index column equals equals letter colon return row comma column")
+                expected="def find_letter(letter):\n    for row in range(5):\n        for column in range(5):\n            if CIPHER[row][column] == letter:\n                return row, column"
+                if win.reformat().text!=expected: return 3
                 return 0
             finally:
                 win.quit()

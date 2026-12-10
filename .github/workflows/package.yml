@@ -41,6 +41,7 @@ jobs:
           python scripts/package.py
         env:
           QT_QPA_PLATFORM: offscreen
+          RELAY_PACKAGED_SPEECH_TEST: "1"
       - uses: actions/upload-artifact@v4
         with:
           name: Syntax-Relay-${{ matrix.os }}
