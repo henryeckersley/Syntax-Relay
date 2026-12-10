@@ -182,5 +182,17 @@
   {
     "spoken": "x = 5 - print(x)",
     "expected": "x = 5 - print(x)"
+  },
+  {
+    "spoken": "def find underscore letter open parenthesis letter close parenthesis colon for row in range five colon for column and range five colon if C-I-P-H-E-R index row index column equals equals letter colon return row comma column",
+    "expected": "def find_letter(letter):\n    for row in range(5):\n        for column in range(5):\n            if CIPHER[row][column] == letter:\n                return row, column"
+  },
+  {
+    "spoken": "def find letter of letter\nfor row in range five\nfor column in range five\nif CIPHER index row index column equals equals letter\nreturn row comma column",
+    "expected": "def find_letter(letter):\n    for row in range(5):\n        for column in range(5):\n            if CIPHER[row][column] == letter:\n                return row, column"
+  },
+  {
+    "spoken": "for column and range five colon if C-I-P-H-E-R index row index column equals equals letter colon return row comma colon.",
+    "expected": "for column in range(5):\n    if CIPHER[row][column] == letter:\n        return row,"
   }
 ]
