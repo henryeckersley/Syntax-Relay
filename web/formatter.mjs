@@ -13,7 +13,7 @@ export function format(source,mode="python",width=4) {
   while(i<words.length){
     if(i===words.length-1&&[".","?","!"].includes(words[i]))break;
     const match=table.find(([p])=>p.every((v,j)=>v===words[i+j]));
-    if(!match){if(words[i]==="end"&&words[i+1]==="literal"){warnings.push("Unexpected end literal.");i+=2;continue;}const t=tokens[i][0],low=words[i++];items.push([open.has(t)||close.has(t)||ops.has(t)||[",",":",";",".","_","@","!","~"].includes(t)?"symbols":"word",Object.hasOwn(nums,low)?nums[low]:mode==="python"&&kw.has(low)?low:t]);continue;}
+    if(!match){if(words[i]==="end"&&words[i+1]==="literal"){warnings.push("Unexpected end literal.");i+=2;continue;}const t=tokens[i][0],low=words[i++];items.push([open.has(t)||close.has(t)||ops.has(t)||[",",":",";",".","_","@","!","~"].includes(t)?"symbols":"word",Object.prototype.hasOwnProperty.call(nums,low)?nums[low]:mode==="python"&&kw.has(low)?low:t]);continue;}
     const [p,kind,val]=match;i+=p.length;
     if(kind==="directives"){if([",","."].includes(words[i]))i++;flush();if(val==="blank")lines.push("");if(val==="indent"){if(level===32)warnings.push("Indentation limit reached.");else level++;}if(val==="dedent"){if(level===0)warnings.push("Cannot dedent below zero.");else level--;}if(val==="reset")level=0;continue;}
     if(kind==="scopes"){
@@ -24,8 +24,8 @@ export function format(source,mode="python",width=4) {
       if(val==="string")out=JSON.stringify(body);
       else if(val==="single")out="'"+JSON.stringify(body).slice(1,-1).replace(/\\"/g,'"').replace(/'/g,"\\'")+"'";
       else if(val==="comment")out=(mode==="python"?"# ":"// ")+body.replace(/[\r\n]/g," ");
-      else if(val==="number"){const a=body.toLowerCase().split(/\s+/);if(a.length===2&&/^[2-9]0$/.test(nums[a[0]]||"")&&/^[0-9]$/.test(nums[a[1]]||""))out=String(Number(nums[a[0]])+Number(nums[a[1]]));else if(a.every(x=>/^[0-9]$/.test(nums[x]||"")))out=a.map(x=>nums[x]).join("");else if(a.length===1&&Object.hasOwn(nums,a[0]))out=nums[a[0]];if(!/^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?$/.test(out))warnings.push("Invalid or unsupported number literal.");}
-      else if(val!=="raw"){const a=body.toLowerCase().match(/[\p{L}\p{N}\p{M}]+/gu)||[],cap=x=>x.charAt(0).toUpperCase()+x.slice(1);out=val==="identifier"?body.trim():val==="snake"?a.join("_"):val==="constant"?a.join("_").toUpperCase():val==="pascal"?a.map(cap).join(""):(a[0]||"")+a.slice(1).map(cap).join("");if(!/^[_\p{L}][_\p{L}\p{N}\p{M}]*$/u.test(out)||(mode==="python"&&kw.has(out.toLowerCase())))warnings.push("Invalid identifier: "+out+".");}
+      else if(val==="number"){const a=body.toLowerCase().split(/\s+/);if(a.length===2&&/^[2-9]0$/.test(nums[a[0]]||"")&&/^[0-9]$/.test(nums[a[1]]||""))out=String(Number(nums[a[0]])+Number(nums[a[1]]));else if(a.every(x=>/^[0-9]$/.test(nums[x]||"")))out=a.map(x=>nums[x]).join("");else if(a.length===1&&Object.prototype.hasOwnProperty.call(nums,a[0]))out=nums[a[0]];if(!/^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?$/.test(out))warnings.push("Invalid or unsupported number literal.");}
+      else if(val!=="raw"){const a=body.toLowerCase().match(/[\p{L}\p{N}\p{M}]+/gu)||[],cap=x=>x.charAt(0).toUpperCase()+x.slice(1);out=val==="identifier"?body.trim():val==="snake"?a.join("_"):val==="constant"?a.join("_").toUpperCase():val==="pascal"?a.map(cap).join(""):(a[0]||"")+a.slice(1).map(cap).join("");if(!/^[_\p{L}][_\p{L}\p{N}\p{M}]*$/u.test(out)||(mode==="python"&&(kw.has(out)&&!["true","false","none"].includes(out)||["True","False","None"].includes(out))))warnings.push("Invalid identifier: "+out+".");}
       items.push(["literal",out]);continue;
     }
     const value=kind==="keywords"&&mode==="generic"?({True:"true",False:"false",None:"null",elif:"else if",def:"function"}[val]||val):val;
