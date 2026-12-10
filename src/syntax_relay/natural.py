@@ -144,7 +144,7 @@ def _render(line,known,values):
     else: line=_names(line,known)
     line=re.sub(r"\b(?:is equal to|is exactly)\b","double equals",line,flags=re.I)
     if re.match(r"^(?:if|elif|while|assert)\b",line,re.I):
-        line=re.sub(r"(?<!double )(?<!not )(?<!plus )(?<!minus )\b(?:equals|equal to)\b","double equals",line,flags=re.I)
+        line=re.sub(r"(?<!double )(?<!not )(?<!plus )(?<!minus )(?<!or )\b(?:equals|equal to)\b","double equals",line,flags=re.I)
     # Protect actual compound operators from the strict formatter's tokenization.
     rawops={"==":"double equals","!=":"not equals","<=":"less than or equal to",">=":"greater than or equal to","+=":"plus equals","-=":"minus equals","*=":"times equals","/=":"divide equals","//":"floor divide","**":"power",":=":"walrus","->":"arrow"}
     line=re.sub(r"==|!=|<=|>=|\+=|-=|\*=|/=|//|\*\*|:=|->",lambda m:" "+rawops[m[0]]+" ",line)
