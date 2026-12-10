@@ -3,6 +3,7 @@ import pytest
 pytestmark=pytest.mark.skipif(sys.platform!="darwin",reason="AppKit is macOS-only")
 
 def test_native_workspace(tmp_path,monkeypatch):
+    pytest.importorskip('AppKit')
     from syntax_relay import mac_native as m
     monkeypatch.setenv("SYNTAX_RELAY_MODELS",str(tmp_path/"models"))
     app=m.A.NSApplication.sharedApplication()

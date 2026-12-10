@@ -55,4 +55,8 @@ jobs:
           "$PY" -m pip install --only-binary=:all: "pytest>=8,<10"
           "$PY" -m pip check
           "$PY" -m pytest -q tests/test_desktop.py
+          if [ "$RUNNER_OS" = macOS ]; then
+            "$PY" -c "import AppKit,objc; import syntax_relay.mac_native"
+            "$PY" -m pytest -q tests/test_mac_native.py
+          fi
           "$PY" -m syntax_relay.cli format "x equals one" --check-module

@@ -38,3 +38,7 @@ jobs:
           "$PY" -c "import sys; from pathlib import Path; assert '.relay-runtime' in str(Path(sys.base_prefix).resolve()), sys.base_prefix; assert sys.version_info[:2] == (3,12)"
           "$PY" -m pip install --only-binary=:all: 'pytest>=8,<10'
           "$PY" -m pytest -q tests/test_installer.py tests/test_desktop.py
+          if [ "$RUNNER_OS" = macOS ]; then
+            "$PY" -c "import AppKit,objc; import syntax_relay.mac_native"
+            "$PY" -m pytest -q tests/test_mac_native.py
+          fi
