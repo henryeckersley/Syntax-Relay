@@ -1,7 +1,12 @@
 name: Core checks
 on:
   push:
+    paths: ['src/**', 'tests/**', 'scripts/**', 'pyproject.toml', '.github/workflows/ci.yml']
   pull_request:
+    paths: ['src/**', 'tests/**', 'scripts/**', 'pyproject.toml', '.github/workflows/ci.yml']
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
