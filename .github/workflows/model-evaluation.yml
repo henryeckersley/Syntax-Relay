@@ -1,0 +1,35 @@
+name: Local model comparison
+on:
+  push:
+    branches: [voice-model-evaluation]
+    paths:
+      - 'qa/evaluate_model.py'
+      - '.github/workflows/model-evaluation.yml'
+permissions:
+  contents: read
+jobs:
+  voice:
+    strategy:
+      fail-fast: false
+      matrix:
+        model: [turbo, distil]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install test tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y espeak-ng
+          python -m pip install --only-binary=:all: '.[speech]'
+      - name: Evaluate exact code recognition
+        run: python qa/evaluate_model.py --model ${{ matrix.model }} --output quality.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: quality-${{ matrix.model }}
+          path: quality.json
+          if-no-files-found: warn
