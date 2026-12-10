@@ -112,6 +112,30 @@ def select_compute_type(supported):
     return "auto"
 
 
+def layout_words(segments, mode="python", pause=0.75):
+    """Use actual word timing rather than requiring a spoken newline command."""
+    if mode=="text": return "".join(s.text for s in segments).strip()
+    parts=[]; previous=None
+    for segment in segments:
+        words=getattr(segment,"words",None)
+        if not words:
+            text=segment.text.strip()
+            if text:
+                if parts: parts.append("\n" if previous is not None and segment.start-previous>=pause else " ")
+                parts.append(text);previous=segment.end
+            continue
+        for word in words:
+            text=word.word
+            if not text:continue
+            if parts and previous is not None and word.start is not None and word.start-previous>=pause:
+                parts.append("\n");text=text.lstrip()
+            elif parts and not text[0].isspace() and not text[0] in ".,:;!?)]}":
+                parts.append(" ")
+            parts.append(text)
+            if word.end is not None:previous=word.end
+    return "".join(parts).strip()
+
+
 class Recognizer:
     def __init__(self): self._model=None; self._name=None
     def load(self,name):
@@ -133,7 +157,19 @@ class Recognizer:
             if audio.ndim!=1 or len(audio)>RATE*MAX_SECONDS: raise ValueError('Invalid recording')
             if len(audio)<RATE//5 or not np.isfinite(audio).all() or float(np.max(np.abs(audio)))<0.003: return ''
         self.load(name)
-        hints='Python, def, elif, NumPy, API, JSON, snake case, open parenthesis, end literal' if mode!='text' else ''
+        # Normalize quiet capture with capped gain, without clipping speech.
+        peak=float(np.max(np.abs(audio)))
+        if 0.003<=peak<0.2: audio=np.clip(audio*min(6.0,0.65/peak),-1,1).astype(np.float32,copy=False)
+        hints='Python, def, elif, variable, NumPy, API, JSON, parentheses, brackets, backslash, underscore, return, newline, equals, colon, range' if mode!='text' else ''
         hints=', '.join(x for x in (hints,vocabulary[:500]) if x)
-        segments,_=self._model.transcribe(audio,language='en',beam_size=5,vad_filter=True,condition_on_previous_text=False,temperature=0.0,hotwords=hints or None)
-        return ''.join(s.text for s in segments).strip()
+        options=dict(language="en",beam_size=5,word_timestamps=mode!="text",vad_filter=True,
+                     vad_parameters={"threshold":0.35,"min_silence_duration_ms":500,"speech_pad_ms":400},
+                     condition_on_previous_text=False,temperature=0.0,hotwords=hints or None)
+        segments,_=self._model.transcribe(audio,**options)
+        segments=list(segments)
+        # Recover speech clipped by VAD; no retry on silent input.
+        if not segments and len(audio)>=RATE//3 and float(np.sqrt(np.mean(audio*audio)))>=0.004:
+            options["vad_filter"]=False
+            retry,_=self._model.transcribe(audio,**options)
+            segments=[segment for segment in retry if getattr(segment,"no_speech_prob",1)<0.6 and getattr(segment,"avg_logprob",-10)>-1.2]
+        return layout_words(segments,mode)
