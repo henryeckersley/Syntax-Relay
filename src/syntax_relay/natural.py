@@ -34,8 +34,8 @@ ALIASES = (
     (r"\b(?:new paragraph|blank line)\b", "\n\n"),
     (r"\b(?:new line|newline|line break|next line|press enter|hit enter|carriage return|enter|back\s*slash\s*n|slash\s*n|n\s*slash)\b|\\n", "\n"),
     (r"\b(?:end (?:if|for|while|function|class|try|with)|unindent|outdent|dedent)\b", "\nRELAYDEDENT\n"),
-    (r"\b(?:indent|tab in)\b", "\nRELAYINDENT\n"),
     (r"\b(?:reset indent|unindent all)\b", "\nRELAYRESET\n"),
+    (r"\b(?:indent|tab in)\b", "\nRELAYINDENT\n"),
 )
 HEADER = re.compile(r"^(?:async\s+)?(?:def|class|if|elif|else|for|while|try|except|finally|with|match|case)\b", re.I)
 STMT = re.compile(r"^(?:async\s+def|def|class|return|print|if|elif|else|for|while|try|except|finally|with|raise|assert|pass|break|continue|import|from|yield|set|let|increase|decrease)\b", re.I)
@@ -102,7 +102,19 @@ def _split(line):
             parts.append(left);start=m.start()
     tail=line[start:].strip()
     if tail: parts.append(tail)
-    return parts
+    result=[]
+    for part in parts:
+        if HEADER.match(part) or re.match(r"^(?:return|yield|assert|raise|print)\b",part,re.I):
+            result.append(part);continue
+        marks=list(re.finditer(r"\b([A-Za-z_]\w*)\s+(?:equals|equal sign|assign)\b",part,re.I))
+        offset=0
+        for mark in marks[1:]:
+            if mark[1].lower() in {"double","not","plus","minus","times","divide","is"}:continue
+            before=part[offset:mark.start()].strip()
+            if _depth(before)==0 and _complete(before):
+                result.append(before);offset=mark.start()
+        result.append(part[offset:].strip())
+    return result
 
 def _names(expr,known):
     for label,name in sorted(known.items(),key=lambda x:-len(x[0])):
@@ -124,7 +136,7 @@ def _render(line,known,values):
     else: line=_names(line,known)
     line=re.sub(r"\b(?:is equal to|is exactly)\b","double equals",line,flags=re.I)
     if re.match(r"^(?:if|elif|while|assert)\b",line,re.I):
-        line=re.sub(r"\b(?:equals|equal to|is)\b(?!\s+(?:not|none|true|false)\b)","double equals",line,flags=re.I)
+        line=re.sub(r"(?<!double )(?<!not )(?<!plus )(?<!minus )\b(?:equals|equal to)\b","double equals",line,flags=re.I)
     # Protect actual compound operators from the strict formatter's tokenization.
     rawops={"==":"double equals","!=":"not equals","<=":"less than or equal to",">=":"greater than or equal to","+=":"plus equals","-=":"minus equals","*=":"times equals","/=":"divide equals","//":"floor divide","**":"power",":=":"walrus","->":"arrow"}
     line=re.sub(r"==|!=|<=|>=|\+=|-=|\*=|/=|//|\*\*|:=|->",lambda m:" "+rawops[m[0]]+" ",line)
@@ -173,7 +185,7 @@ def format_natural(source,*,indent_width=4):
     # Bare return following a completed line is ambiguous. Preserve the token as a
     # keyword inside a function; treat an explicit trailing keyboard command as
     # a boundary elsewhere and report the choice.
-    protected=re.sub(r"\breturn\s+(?=(?:set|let|def|class|print)\b)","\n",protected,flags=re.I)
+    # A return expression is never discarded globally.
     chunks=[]; pending=""
     for raw in protected.splitlines():
         raw=raw.strip()
@@ -201,6 +213,9 @@ def format_natural(source,*,indent_width=4):
             if not auto_indent:level=min(32,level+1);stack.append(("explicit",level-1))
             auto_indent=False;continue
         auto_indent=False
+        if re.match(r"^return\s+(?=[A-Za-z_]\w*\s+(?:equals|assign|equal sign)\b)",raw,re.I) and lines:
+            raw=re.sub(r"^return\s+","",raw,flags=re.I)
+            warnings.append("Interpreted return before a new assignment as a line break.")
         if re.fullmatch(r"return[.?!]?",raw,re.I) and not any(k=="def" for k,_ in stack) and lines:
             warnings.append("Interpreted standalone return as a line break; review if you meant the Python keyword.")
             continue
