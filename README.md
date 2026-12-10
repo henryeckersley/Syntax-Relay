@@ -4,20 +4,23 @@
 
 A free, local-first desktop dictation workspace for Python, other source languages, and ordinary text. Speak explicit syntax and Relay turns the transcript into editable source. No account, API key, subscription, or inference server. The formatter is usable without installing any speech dependencies.
 
-> Early release (0.1.0). The formatter and core behavior have automated tests. Desktop integration and real microphone recognition require platform testing before relying on this as a daily driver.
+> Early release (0.1.1). The formatter and core behavior have automated tests. Desktop integration and real microphone recognition require platform testing before relying on this as a daily driver.
 
 ## Quick start
 
-Python 3.11 or 3.12 is recommended (3.13 is supported by the project but some native dependency wheels may vary). On macOS and Windows, install Python from [python.org](https://www.python.org/downloads/) or use your preferred package manager.
+The desktop installer selects Python 3.12 or 3.11 explicitly, creates a separate environment, upgrades pip, installs binary dependencies only, and checks imports before launch. Python 3.9 is not supported. macOS requires version 13 or later.
+
+**macOS / Linux** (from the cloned repository):
 
 ```sh
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install '.[desktop]'
-syntax-relay app
+python3 scripts/install.py --launch
 ```
 
-Windows PowerShell: use `py -3.12 -m venv .venv`, then `.\.venv\Scripts\Activate.ps1` (or invoke `.venv\Scripts\python.exe` directly if execution policy prevents activation).
+On macOS, if you have Homebrew but no compatible Python, use `python3 scripts/install.py --bootstrap --launch` to install Python 3.12 through Homebrew. Otherwise install Python 3.12 from [python.org](https://www.python.org/downloads/) and rerun. Do not use an existing Python 3.9 virtual environment.
+
+**Windows** (PowerShell): `py scripts/install.py --launch`. Install Python 3.12 from python.org first if needed.
+
+To update an existing clone, run `git pull --ff-only` before the installer. The installer never deletes a prior environment. To launch without reinstalling, use `.venv-relay/bin/python -m syntax_relay.cli app` on macOS/Linux, or `.venv-relay\Scripts\python.exe -m syntax_relay.cli app` on Windows.
 
 Linux: install the system PortAudio library (e.g. `sudo apt install libportaudio2` on Debian/Ubuntu) and the Qt platform libraries for your desktop. Global hotkeys may work under X11, but Wayland usually restricts them. Manual capture remains available.
 
@@ -87,7 +90,7 @@ python -m pytest -q
 python -m compileall -q src
 ```
 
-CI runs the core tests on Python 3.11 and 3.12 on Linux, macOS and Windows. The desktop smoke test is separate because native packages, permission prompts and physical microphones need additional coverage. See [release checklist](docs/RELEASE.md).
+CI runs the core tests on Python 3.11 and 3.12 on Linux, macOS and Windows. A separate clean desktop installation matrix validates native dependency imports and an offscreen desktop smoke test. Physical microphones and OS permission prompts still need real-device coverage. See [release checklist](docs/RELEASE.md).
 
 ## Credits and license
 
