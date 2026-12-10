@@ -36,6 +36,9 @@ export function natural(source,width=4){
   [/\b(?:indent|tab in)\b/gi,"\nRELAYINDENT\n"]
  ];
  for(const [p,v] of aliases)text=text.replace(p,v);
+ text=text.replace(/\s*,\s*(?=(?:open (?:parenthesis|bracket|brace)|close (?:parenthesis|bracket|brace)|colon|comma|equals?)\b)/gi," ")
+  .replace(/\b(open (?:parenthesis|bracket|brace)|close (?:parenthesis|bracket|brace)|colon|comma|equals?)\s*,\s*/gi,"$1 ")
+  .replace(/\b(return|yield|raise|print|assert)\s*,\s*(?=\w)/gi,"$1 ");
  const header=/^(?:async\s+)?(?:def|class|if|elif|else|for|while|try|except|finally|with|match|case)\b/i;
  const keyword=new Set("if elif else for while def class try except finally with match case return yield print import from raise assert pass break continue set let increase decrease".split(" "));
  const opEnd=/(?:[=+\-*/%.,]|(?:\b(?:and|or|not|in|is|equals|plus|minus|times|by|to|dot|comma|open parenthesis|open bracket|open brace)))$/i;

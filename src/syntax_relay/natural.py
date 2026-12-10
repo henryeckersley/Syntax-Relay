@@ -70,6 +70,19 @@ def _protect(text):
         return stash(json.dumps(body,ensure_ascii=False))
     return pattern.sub(replace,text),values,warnings
 
+def _spoken_punctuation(text):
+    """Remove ASR separator commas immediately around explicit spoken punctuation.
+
+    This runs only after string/literal protection, before statement splitting.
+    Ordinary commas (tuple/list/function separators) remain intact.
+    """
+    text=re.sub(r"\s*,\s*(?=(?:open (?:parenthesis|bracket|brace)|close (?:parenthesis|bracket|brace)|colon|comma|equals?)\b)"," ",text,flags=re.I)
+    text=re.sub(r"\b(open (?:parenthesis|bracket|brace)|close (?:parenthesis|bracket|brace)|colon|comma|equals?)\s*,\s*",r"\1 ",text,flags=re.I)
+    text=re.sub(r"(?m)^(\s*(?:return|yield|raise|print|assert))\s*,\s*",r"\1 ",text,flags=re.I)
+    text=re.sub(r"\b(colon|comma)\s*,?\s*(?=(?:return|yield|raise|print|assert|for|if|while|else|elif)\s*,)",r"\1 ",text,flags=re.I)
+    text=re.sub(r"\b(return|yield|raise|print|assert)\s*,\s*(?=\w)",r"\1 ",text,flags=re.I)
+    return text
+
 def _depth(text):
     text=re.sub(r"\b(?:open parenthesis|open bracket|open brace)\b","(",text,flags=re.I)
     text=re.sub(r"\b(?:close parenthesis|close bracket|close brace)\b",")",text,flags=re.I)
@@ -213,6 +226,7 @@ def format_natural(source,*,indent_width=4):
     if re.search(r"(?:=|\bequals\b)[^\n]*\d\s*[-–—]\s*print\s+(?!\s*\()",protected,re.I):
         warnings.append("Interpreted a dash before a bare print statement as a line boundary.")
     for pattern,replacement in ALIASES: protected=re.sub(pattern,replacement,protected,flags=re.I)
+    protected=_spoken_punctuation(protected)
     # Bare return following a completed line is ambiguous. Preserve the token as a
     # keyword inside a function; treat an explicit trailing keyboard command as
     # a boundary elsewhere and report the choice.

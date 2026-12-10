@@ -194,5 +194,29 @@
   {
     "spoken": "for column and range five colon if C-I-P-H-E-R index row index column equals equals letter colon return row comma colon.",
     "expected": "for column in range(5):\n    if CIPHER[row][column] == letter:\n        return row,"
+  },
+  {
+    "spoken": "def square, open parentheses, x, close parentheses, colon, return x times x.",
+    "expected": "def square(x):\n    return x * x"
+  },
+  {
+    "spoken": "def f colon return, row, comma, column.",
+    "expected": "def f():\n    return row, column"
+  },
+  {
+    "spoken": "for column in range 5, colon. print column",
+    "expected": "for column in range(5):\n    print(column)"
+  },
+  {
+    "spoken": "if x, equals, equals, five, colon, print x",
+    "expected": "if x == 5:\n    print(x)"
+  },
+  {
+    "spoken": "def f open parenthesis a comma b close parenthesis colon return a comma b",
+    "expected": "def f(a, b):\n    return a, b"
+  },
+  {
+    "spoken": "message equals quote hello, colon, world unquote",
+    "expected": "message = \"hello, colon, world\""
   }
 ]

@@ -210,7 +210,8 @@ class Recognizer:
         # letters, short identifiers and quiet first words for non-speech.
         if mode!="text":
             options["vad_filter"]=False
-            options["initial_prompt"]="Python source code, identifiers, indentation, parentheses, brackets, underscores and operators."
+            # Keep code vocabulary in hotwords rather than an artificial preceding sentence.
+            # A leading prompt can be repeated as if the user had spoken it.
             options["compression_ratio_threshold"]=2.2
             options["repetition_penalty"]=1.08
         chunks=code_chunks(audio) if mode=="python" else [(audio,False)]

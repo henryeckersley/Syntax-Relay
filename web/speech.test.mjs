@@ -16,7 +16,7 @@ try{
  await page.waitForFunction(()=>/Ready to review|Speech recognition failed|No speech detected|Audio file could not be decoded|Recording failed|Microphone unavailable/.test(document.getElementById("status").textContent),{},{timeout:600000});
  const result=await page.locator("#raw").inputValue(),code=await page.locator("#output").inputValue(),status=await page.locator("#status").textContent(),detail=await page.locator("#detail").textContent();
  console.log({label,result,code,status,detail,failures});
- assert.equal(status,"Ready to review",detail);assert.equal(code.trim().toLowerCase(),expected.toLowerCase(),JSON.stringify({result,code}));assert.deepEqual(failures,[]);
+ assert.equal(status,"Ready to review",detail);assert.equal(code.trim(),expected,JSON.stringify({result,code}));assert.deepEqual(failures,[]);
  }
  await page.locator("#file").setInputFiles(audio);
  await check("decoded file");
