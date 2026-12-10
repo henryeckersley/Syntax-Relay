@@ -4,6 +4,7 @@ on:
     branches: [main]
     paths:
       - 'design/**'
+      - 'src/syntax_relay/mac_native.py'
       - '.github/workflows/visual.yml'
 permissions:
   contents: read

@@ -10,7 +10,9 @@ def test_native_workspace(tmp_path,monkeypatch):
     relay=m.Relay.alloc().init().setup(tmp_path/"settings.json")
     try:
         assert relay.window.contentView().isKindOfClass_(m.A.NSVisualEffectView)
+        assert isinstance(relay.record,m.ActionButton)
         relay.sampleAction_(None)
+        relay.highlight_code()
         assert str(relay.editor.string())=="def square(x):\n    return x * x"
         relay.sourceAction_(None);assert relay.raw_view
         relay.sourceAction_(None);assert not relay.raw_view

@@ -28,6 +28,7 @@ def main():
             for name,appearance in [("light",m.A.NSAppearanceNameAqua),("dark",m.A.NSAppearanceNameDarkAqua)]:
                 look=m.A.NSAppearance.appearanceNamed_(appearance)
                 app.setAppearance_(look);r.window.setAppearance_(look)
+                r.highlight_code()
                 capture(r.window.contentView(),dest/f"workspace-{name}.png")
                 r.settingsAction_(None);r.preferences.setAppearance_(look)
                 capture(r.preferences.contentView(),dest/f"settings-{name}.png")

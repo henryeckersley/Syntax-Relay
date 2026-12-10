@@ -2,10 +2,13 @@
 from __future__ import annotations
 import queue
 import time
+import io
+import keyword
+import tokenize
 from concurrent.futures import ThreadPoolExecutor
 import objc
 import AppKit as A
-from Foundation import NSObject, NSTimer, NSMakeRect, NSMakeSize, NSURL
+from Foundation import NSObject, NSTimer, NSMakeRect, NSMakeSize, NSURL, NSAttributedString
 from .speech import Recorder, Recognizer, MODELS, installed, install_model, MAX_SECONDS
 from .settings import Settings, settings_path
 from .natural import format_natural
@@ -19,13 +22,48 @@ def label(s,size=13,weight=A.NSFontWeightRegular,secondary=False):
     v.setTextColor_(A.NSColor.secondaryLabelColor() if secondary else A.NSColor.labelColor())
     v.setLineBreakMode_(A.NSLineBreakByTruncatingTail)
     return v
-def button(s,target,action,symbol=None):
-    b=A.NSButton.buttonWithTitle_target_action_(s,target,action)
-    b.setBezelStyle_(A.NSBezelStyleRounded);b.setControlSize_(A.NSControlSizeLarge)
-    if symbol:
-        b.setImage_(A.NSImage.imageWithSystemSymbolName_accessibilityDescription_(symbol,s))
-        b.setImagePosition_(A.NSImageLeft)
+def color(hex_value):
+    rgb=int(hex_value.lstrip("#"),16)
+    return A.NSColor.colorWithSRGBRed_green_blue_alpha_(((rgb>>16)&255)/255,((rgb>>8)&255)/255,(rgb&255)/255,1.)
+
+def dark(view):
+    return view.effectiveAppearance().bestMatchFromAppearancesWithNames_([A.NSAppearanceNameAqua,A.NSAppearanceNameDarkAqua])==A.NSAppearanceNameDarkAqua
+
+class Surface(A.NSView):
+    """Native drawing for editorial surfaces, respecting light/dark appearance."""
+    def drawRect_(self,dirty):
+        is_dark=dark(self);bounds=self.bounds()
+        path=A.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(rect(.5,.5,bounds.size.width-1,bounds.size.height-1),13,13)
+        color("#22272e" if is_dark else "#ffffff").setFill();path.fill()
+        color("#383f48" if is_dark else "#dce1e5").setStroke();path.setLineWidth_(1);path.stroke()
+
+class ActionButton(A.NSButton):
+    def drawRect_(self,dirty):
+        is_dark=dark(self);enabled=self.isEnabled();pressed=self.cell().isHighlighted();primary=getattr(self,"primary",False)
+        if primary:
+            bg=("#b9fbd7" if is_dark else "#12694c") if enabled else ("#373f43" if is_dark else "#e2e8e5")
+            ink=("#12291f" if is_dark else "#ffffff") if enabled else ("#87918b" if is_dark else "#78867f")
+        else:
+            bg=("#30373f" if is_dark else "#eaf0f2") if enabled else ("#2a2e34" if is_dark else "#f2f4f5")
+            ink=("#edf2f6" if is_dark else "#26333a") if enabled else ("#79828d" if is_dark else "#9aa3a9")
+        bounds=self.bounds()
+        path=A.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(rect(1,1,bounds.size.width-2,bounds.size.height-2),9,9)
+        color(bg).setFill();path.fill()
+        if pressed and enabled:
+            A.NSColor.colorWithWhite_alpha_(0,.12).setFill();path.fill()
+        if self.window() and self.window().firstResponder()==self:
+            A.NSColor.keyboardFocusIndicatorColor().setStroke();path.setLineWidth_(2);path.stroke()
+        attrs={A.NSFontAttributeName:A.NSFont.systemFontOfSize_weight_(13,A.NSFontWeightSemibold if primary else A.NSFontWeightMedium),A.NSForegroundColorAttributeName:color(ink)}
+        text=NSAttributedString.alloc().initWithString_attributes_(self.title(),attrs);size=text.size()
+        text.drawInRect_(rect(max(4,(bounds.size.width-size.width)/2),(bounds.size.height-size.height)/2,min(size.width,bounds.size.width-8),size.height))
+
+def button(s,target,action,symbol=None,primary=False):
+    # Native NSButton handles mouse, keyboard and accessibility. Only its chrome is custom.
+    b=ActionButton.alloc().initWithFrame_(rect(0,0,1,1))
+    b.setButtonType_(A.NSMomentaryPushInButton);b.setBordered_(False);b.setTitle_(s);b.setTarget_(target);b.setAction_(action)
+    b.primary=primary;b.setFocusRingType_(A.NSFocusRingTypeExterior);b.setToolTip_(s)
     return b
+
 def put(root,v,x,y,w,h):
     v.setFrame_(rect(x,y,w,h));root.addSubview_(v);return v
 def checkbox(s,target,action):
@@ -81,37 +119,76 @@ class Relay(NSObject):
 
     @objc.python_method
     def make_window(self):
-        self.window=A.NSWindow.alloc().initWithContentRect_styleMask_backing_defer_(rect(0,0,660,480),A.NSWindowStyleMaskTitled|A.NSWindowStyleMaskClosable|A.NSWindowStyleMaskMiniaturizable,A.NSBackingStoreBuffered,False)
+        self.window=A.NSWindow.alloc().initWithContentRect_styleMask_backing_defer_(rect(0,0,660,440),A.NSWindowStyleMaskTitled|A.NSWindowStyleMaskClosable|A.NSWindowStyleMaskMiniaturizable,A.NSBackingStoreBuffered,False)
         self.window.setTitle_("Relay");self.window.setTitlebarAppearsTransparent_(True)
         self.window.setReleasedWhenClosed_(False);self.window.setDelegate_(self);self.window.center()
-        root=A.NSVisualEffectView.alloc().initWithFrame_(rect(0,0,660,480))
+        root=A.NSVisualEffectView.alloc().initWithFrame_(rect(0,0,660,440))
         root.setMaterial_(A.NSVisualEffectMaterialWindowBackground);root.setBlendingMode_(A.NSVisualEffectBlendingModeBehindWindow);root.setState_(A.NSVisualEffectStateFollowsWindowActiveState)
         self.window.setContentView_(root)
-        mark=A.NSImageView.alloc().initWithFrame_(rect(0,0,40,40))
-        mark.setImage_(brand_image());mark.setImageScaling_(A.NSImageScaleProportionallyUpOrDown);put(root,mark,26,408,42,42)
-        put(root,label("Relay",27,A.NSFontWeightSemibold),77,416,230,32)
-        put(root,label("Local voice coding",12,secondary=True),79,399,240,19)
-        put(root,button("Settings",self,"settingsAction:","gearshape"),530,418,106,32)
-        self.heading=put(root,label("Speak Python.",24,A.NSFontWeightSemibold),26,347,610,32)
-        self.detail=put(root,label("Speak normally. Pause between statements.",13,secondary=True),27,321,610,22)
-        self.status=put(root,label("Ready",13,A.NSFontWeightMedium),27,288,610,21)
-        self.progress=A.NSProgressIndicator.alloc().initWithFrame_(rect(27,277,610,8))
+        mark=A.NSImageView.alloc().initWithFrame_(rect(0,0,38,38))
+        mark.setImage_(brand_image());mark.setImageScaling_(A.NSImageScaleProportionallyUpOrDown);put(root,mark,24,380,38,38)
+        put(root,label("Relay",23,A.NSFontWeightSemibold),73,392,200,27)
+        put(root,label("VOICE CODING  /  LOCAL",10,A.NSFontWeightMedium,True),74,375,260,17)
+        put(root,button("Settings",self,"settingsAction:"),530,384,106,33)
+
+        status_surface=put(root,Surface.alloc().initWithFrame_(rect(0,0,1,1)),24,306,612,56)
+        self.workspace_wave=put(status_surface,Wave.alloc().initWithFrame_(rect(0,0,46,32)),14,12,46,32)
+        self.status=put(status_surface,label("Ready",15,A.NSFontWeightSemibold),72,27,525,21)
+        self.detail=put(status_surface,label("Speak naturally. Pause between statements.",11,secondary=True),73,10,524,17)
+        self.progress=A.NSProgressIndicator.alloc().initWithFrame_(rect(26,298,608,4))
         self.progress.setStyle_(A.NSProgressIndicatorStyleBar);self.progress.setIndeterminate_(True);self.progress.setDisplayedWhenStopped_(False);root.addSubview_(self.progress)
-        self.scroll=A.NSScrollView.alloc().initWithFrame_(rect(26,94,608,176))
-        self.scroll.setHasVerticalScroller_(True);self.scroll.setAutohidesScrollers_(True);self.scroll.setBorderType_(A.NSBezelBorder)
-        self.editor=A.NSTextView.alloc().initWithFrame_(rect(0,0,608,176))
+        surface=put(root,Surface.alloc().initWithFrame_(rect(0,0,1,1)),24,86,612,204)
+        self.mode_label=put(surface,label("PYTHON  /  OUTPUT",11,A.NSFontWeightMedium,True),15,171,350,22)
+        self.source=put(surface,button("Transcript",self,"sourceAction:"),477,164,120,30)
+        self.scroll=A.NSScrollView.alloc().initWithFrame_(rect(10,9,592,150))
+        self.scroll.setHasVerticalScroller_(True);self.scroll.setAutohidesScrollers_(True);self.scroll.setBorderType_(A.NSNoBorder);self.scroll.setDrawsBackground_(False)
+        self.editor=A.NSTextView.alloc().initWithFrame_(rect(0,0,592,150))
         self.editor.setRichText_(False);self.editor.setAutomaticQuoteSubstitutionEnabled_(False);self.editor.setAutomaticDashSubstitutionEnabled_(False)
-        self.editor.setFont_(A.NSFont.monospacedSystemFontOfSize_weight_(14,A.NSFontWeightRegular))
-        self.editor.setTextContainerInset_(NSMakeSize(12,10));self.editor.setVerticallyResizable_(True);self.editor.setHorizontallyResizable_(False)
-        self.editor.setAutoresizingMask_(A.NSViewWidthSizable);self.editor.textContainer().setWidthTracksTextView_(True)
-        self.scroll.setDocumentView_(self.editor);root.addSubview_(self.scroll)
-        self.record=put(root,button("Set up voice",self,"recordAction:","mic.fill"),26,44,164,35)
+        self.editor.setFont_(A.NSFont.monospacedSystemFontOfSize_weight_(14,A.NSFontWeightRegular));self.editor.setDrawsBackground_(False)
+        self.editor.setTextContainerInset_(NSMakeSize(8,7));self.editor.setVerticallyResizable_(True);self.editor.setHorizontallyResizable_(False)
+        self.editor.setAutoresizingMask_(A.NSViewWidthSizable);self.editor.textContainer().setWidthTracksTextView_(True);self.editor.setDelegate_(self)
+        self.scroll.setDocumentView_(self.editor);surface.addSubview_(self.scroll)
+        self.record=put(root,button("Set up voice",self,"recordAction:",primary=True),24,38,194,37)
         self.record.setKeyEquivalent_("")
-        self.copy=put(root,button("Copy",self,"copyAction:","doc.on.doc"),198,44,92,35)
-        self.source=put(root,button("Transcript",self,"sourceAction:"),298,44,114,35)
-        self.sample=put(root,button("Try example",self,"sampleAction:"),420,44,117,35)
-        self.cancel=put(root,button("Cancel",self,"cancelAction:"),545,44,89,35)
-        self.hint=put(root,label(shortcut_label(self.settings.shortcut,True)+"   ·   Enable the shortcut in Settings",11,secondary=True),27,16,610,19)
+        self.copy=put(root,button("Copy code",self,"copyAction:"),226,38,111,37)
+        self.sample=put(root,button("Try an example",self,"sampleAction:"),505,38,131,37)
+        self.cancel=put(root,button("Cancel",self,"cancelAction:"),505,38,131,37);self.cancel.setHidden_(True)
+        self.hint=put(root,label(shortcut_label(self.settings.shortcut,True)+"   ·   Enable the shortcut in Settings",11,secondary=True),25,11,610,19)
+
+    @objc.python_method
+    def highlight_code(self):
+        if self.writing:return
+        value=str(self.editor.string());storage=self.editor.textStorage()
+        if len(value)>50000:return
+        self.writing=True;undo=self.editor.undoManager()
+        if undo:undo.disableUndoRegistration()
+        storage.beginEditing()
+        try:
+            full=(0,storage.length())
+            storage.setAttributes_range_({A.NSFontAttributeName:A.NSFont.monospacedSystemFontOfSize_weight_(14,A.NSFontWeightRegular),A.NSForegroundColorAttributeName:A.NSColor.labelColor()},full)
+            if self.raw_view or self.settings.mode not in ("python","python-strict"):return
+            lines=value.splitlines(keepends=True) or [""]
+            starts=[0]
+            for line in lines:starts.append(starts[-1]+len(line.encode("utf-16-le"))//2)
+            palette={"keyword":"#c6a5ff" if dark(self.editor) else "#7842a2","string":"#a7e2b5" if dark(self.editor) else "#26713e","number":"#f4ca9b" if dark(self.editor) else "#9e521d","comment":"#9aa8b7" if dark(self.editor) else "#637581","builtin":"#8cc8ff" if dark(self.editor) else "#1762a3"}
+            builtins={"print","range","len","enumerate","zip","sum","int","str","list","dict","set","tuple","max","min","abs"}
+            try:
+                for t in tokenize.generate_tokens(io.StringIO(value).readline):
+                    kind=("keyword" if t.type==tokenize.NAME and keyword.iskeyword(t.string) else "builtin" if t.type==tokenize.NAME and t.string in builtins else "string" if t.type==tokenize.STRING else "number" if t.type==tokenize.NUMBER else "comment" if t.type==tokenize.COMMENT else None)
+                    if not kind:continue
+                    row,col=t.start;erow,ecol=t.end
+                    if row>len(lines) or erow>len(lines):continue
+                    left=starts[row-1]+len(lines[row-1][:col].encode("utf-16-le"))//2
+                    right=starts[erow-1]+len(lines[erow-1][:ecol].encode("utf-16-le"))//2
+                    if right>left and right<=storage.length():storage.addAttribute_value_range_(A.NSForegroundColorAttributeName,color(palette[kind]),(left,right-left))
+            except (tokenize.TokenError,IndentationError,SyntaxError):pass
+        finally:
+            storage.endEditing()
+            if undo:undo.enableUndoRegistration()
+            self.writing=False
+
+    def textDidChange_(self,notification):
+        self.highlight_code()
 
     @objc.python_method
     def make_hud(self):
@@ -167,7 +244,8 @@ class Relay(NSObject):
         self.record.setEnabled_(idle or self.state=="recording")
         self.record.setTitle_({"recording":"Stop dictation","installing":"Downloading…","loading":"Preparing…","processing":"Transcribing…","discarding":"Cancelling…"}.get(self.state,"Start dictation" if installed(self.settings.model) else "Set up voice"))
         for v in (self.copy,self.source,self.sample):v.setEnabled_(idle)
-        self.editor.setEditable_(idle);self.cancel.setEnabled_(self.state in ("recording","processing"))
+        self.editor.setEditable_(idle);self.cancel.setEnabled_(self.state in ("recording","processing"));self.cancel.setHidden_(self.state not in ("recording","processing"));self.sample.setHidden_(self.state in ("recording","processing"));self.workspace_wave.active=self.state=="recording";self.workspace_wave.level=0.;self.workspace_wave.setNeedsDisplay_(True)
+        self.mode_label.setStringValue_(("PYTHON" if self.settings.mode in ("python","python-strict") else "TEXT" if self.settings.mode=="text" else "CODE")+("  /  TRANSCRIPT" if self.raw_view else "  /  OUTPUT"))
         if self.state in ("loading","processing","installing"):self.progress.startAnimation_(None)
         else:self.progress.stopAnimation_(None)
         if idle:self.say("Ready to dictate" if installed(self.settings.model) else "First use: download a private voice model.")
@@ -238,7 +316,7 @@ class Relay(NSObject):
         if mode in ("python","python-strict"):
             error=check_python_module(self.code)
             if error:self.warnings.append(error)
-        self.raw_view=False;self.source.setTitle_("Transcript");self.editor.setString_(self.code);self.hint.setStringValue_(shortcut_label(self.settings.shortcut,True)+("   ·   Enabled" if self.settings.global_hotkey else "   ·   Enable in Settings"))
+        self.raw_view=False;self.source.setTitle_("Transcript");self.editor.setString_(self.code);self.highlight_code();self.mode_label.setStringValue_(("PYTHON" if mode in ("python","python-strict") else "TEXT" if mode=="text" else "CODE")+"  /  OUTPUT");self.hint.setStringValue_(shortcut_label(self.settings.shortcut,True)+("   ·   Enabled" if self.settings.global_hotkey else "   ·   Enable in Settings"))
         self.say("Review: "+self.warnings[0] if self.warnings else "Ready to copy")
         return r
 
@@ -248,7 +326,7 @@ class Relay(NSObject):
             self.hud.setAlphaValue_(min(1.,(now-self.hud_started)/.18) if motion() else 1.)
             if self.hud_until and now>=self.hud_until:self.hud.orderOut_(None)
         if self.state=="recording":
-            elapsed=int(now-self.started);self.wave.level=min(1.,self.recorder.level()*5);self.wave.setNeedsDisplay_(True)
+            elapsed=int(now-self.started);self.wave.level=min(1.,self.recorder.level()*5);self.wave.setNeedsDisplay_(True);self.workspace_wave.level=self.wave.level;self.workspace_wave.setNeedsDisplay_(True)
             self.hud_time.setStringValue_(f"{elapsed//60:02d}:{elapsed%60:02d}")
             if elapsed>=MAX_SECONDS:self.stop()
         for _ in range(100):
@@ -271,7 +349,6 @@ class Relay(NSObject):
                 if kind=="installing":self.submit("loading",lambda:self.recognizer.load(self.settings.model))
                 elif kind=="processing":
                     if not value:self.say("No speech detected. Retry from the menu bar.");self.show_hud("No speech detected",3);continue
-                    self.retry=None
                     if self.raw_view and self.edit_snapshot is not None and self.edit_snapshot!=self.raw and self.edit_snapshot.strip():
                         self.pending_raw=value;self.source.setTitle_("New transcript");self.say("New transcript saved for review. Your current edits were kept.");self.show_hud("Review in Relay",2);continue
                     if not self.raw_view and self.edit_snapshot is not None and self.edit_snapshot!=self.code and self.edit_snapshot.strip():
@@ -300,11 +377,11 @@ class Relay(NSObject):
         if self.pending_raw is not None:
             a=A.NSAlert.alloc().init();a.setMessageText_("Open new transcript?");a.setInformativeText_("Your current editor text will be replaced. Copy your edits first if you need them.");a.addButtonWithTitle_("Open transcript");a.addButtonWithTitle_("Keep editing")
             if a.runModal()!=A.NSAlertFirstButtonReturn:return
-            value=self.pending_raw;self.pending_raw=None;self.raw=value;self.raw_view=True;self.editor.setString_(value);self.source.setTitle_("Rebuild code");return
+            value=self.pending_raw;self.pending_raw=None;self.raw=value;self.raw_view=True;self.editor.setString_(value);self.highlight_code();self.mode_label.setStringValue_("TRANSCRIPT  /  EDITABLE");self.source.setTitle_("Rebuild code");return
         if self.raw_view:
             self.format(str(self.editor.string()))
         else:
-            self.code=str(self.editor.string());self.raw_view=True;self.editor.setString_(self.raw);self.source.setTitle_("Rebuild code")
+            self.code=str(self.editor.string());self.raw_view=True;self.editor.setString_(self.raw);self.highlight_code();self.mode_label.setStringValue_("TRANSCRIPT  /  EDITABLE");self.source.setTitle_("Rebuild code")
     def sampleAction_(self,sender):
         if self.state=="idle":self.format("def square x\nreturn x times x")
     def copyAction_(self,sender):
@@ -330,8 +407,8 @@ class Relay(NSObject):
         if self.state!="idle":self.say("Finish the current operation before changing settings.");return
         if self.preferences is None:
             self.preferences=A.NSWindow.alloc().initWithContentRect_styleMask_backing_defer_(rect(0,0,484,438),A.NSWindowStyleMaskTitled|A.NSWindowStyleMaskClosable,A.NSBackingStoreBuffered,False)
-            self.preferences.setTitle_("Relay Settings");self.preferences.setReleasedWhenClosed_(False);self.preferences.center()
-            root=self.preferences.contentView()
+            self.preferences.setTitle_("Relay Settings");self.preferences.setReleasedWhenClosed_(False);self.preferences.setTitlebarAppearsTransparent_(True);self.preferences.center()
+            root=A.NSVisualEffectView.alloc().initWithFrame_(rect(0,0,484,438));root.setMaterial_(A.NSVisualEffectMaterialWindowBackground);root.setBlendingMode_(A.NSVisualEffectBlendingModeBehindWindow);root.setState_(A.NSVisualEffectStateActive);self.preferences.setContentView_(root)
             put(root,label("Dictation",23,A.NSFontWeightSemibold),24,387,430,31)
             put(root,label("Voice quality",13),24,343,150,22)
             self.models=put(root,A.NSPopUpButton.alloc().initWithFrame_pullsDown_(rect(0,0,1,1),False),178,338,280,28)
