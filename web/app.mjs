@@ -4,23 +4,24 @@ import {Capture,decodeFile} from "./audio.mjs";
 const $=id=>document.getElementById(id);
 const raw=$("raw"),out=$("output"),mode=$("mode"),engine=$("engine"),model=$("model"),mic=$("mic"),record=$("record"),stop=$("stop"),cancel=$("cancel"),status=$("status"),detail=$("detail"),warnings=$("warnings");
 const Speech=window.SpeechRecognition||window.webkitSpeechRecognition;
-let state="idle",serial=0,capture=null,worker=null,loaded=null,native=null,timer=null,startAt=0,original="",dirty=false,previewTimer=null,abortJob=null;
+let state="idle",serial=0,capture=null,worker=null,loaded=null,native=null,timer=null,startAt=0,original="",dirty=false,previewTimer=null,abortJob=null,retryAudio=null;
 const text=(node,value)=>node.textContent=value;
 const append=(before,after)=>[before.trimEnd(),after.trim()].filter(Boolean).join(mode.value==="text"?" ":"\n");
 function message(a,b=""){text(status,a);text(detail,b);}
 function setState(next){
  state=next;document.body.dataset.state=next;
  const busy=next!=="idle";
- record.disabled=busy;stop.disabled=next!=="recording";cancel.disabled=!busy;
+ record.disabled=busy&&next!=="recording";record.setAttribute("aria-pressed",String(next==="recording"));stop.disabled=next!=="recording";cancel.disabled=!busy;
  for(const node of [mode,engine,model,mic,$("fileButton"),$("devices"),$("prepare"),$("example"),$("clear"),$("format")])node.disabled=busy;
  raw.readOnly=busy;out.readOnly=busy;
- text($("recordText"),next==="recording"?"Listening…":next==="processing"?"Working…":"Start dictation");
+ text($("recordText"),next==="recording"?"Stop dictation":next==="processing"?"Working…":"Start dictation");
  if(next==="idle"){clearInterval(timer);timer=null;$("level").style.width="0%";settingsChanged();}
+ $("retry").hidden=!(next==="idle"&&retryAudio);
 }
 function showWarnings(list){warnings.hidden=!list.length;text(warnings,list.join("\n"));}
 function formatNow(force=false,additional=[]){
  text($("rawCount"),raw.value.length.toLocaleString()+" characters");
- if(dirty&&!force){text($("reviewLabel"),"Code edited · rebuild to replace");return;}
+ if(dirty&&!force){text($("reviewLabel"),"Code edited · rebuild to replace");if(additional.length)showWarnings(additional);return;}
  try{
   const result=mode.value==="python"?natural(raw.value):strict(raw.value,mode.value==="python-strict"?"python":mode.value);
   out.value=result.text;dirty=false;
@@ -57,18 +58,18 @@ function allowModel(){return loaded===model.value||confirm("Relay runs Whisper l
 async function runLocal(audio,id){
  if(id!==serial)return;
  if(!audio.length){setState("idle");message("No audio captured","Check the microphone and try again.");return;}
- setState("processing");message("Transcribing","Loading the local model if necessary.");
+ retryAudio=audio;setState("processing");message("Transcribing","Loading the local model if necessary.");
  try{
-  const result=await job("transcribe",id,audio);
+  const result=await job("transcribe",id,audio.slice());
   if(id!==serial)return;
-  if(result.text){raw.value=append(original,result.text);formatNow(false,result.warning?[result.warning]:[]);message("Ready to review","Your transcript and code are editable.");}
+  if(result.text){retryAudio=null;raw.value=append(original,result.text);formatNow(false,result.warning?[result.warning]:[]);message("Ready to review","Your transcript and code are editable.");}
   else{showWarnings(result.warning?[result.warning]:[]);message("No speech detected","Try a different microphone or speak closer to it.");}
- }catch(e){if(id===serial){message("Speech recognition failed",e.message);showWarnings(["The recording was not uploaded. You can use a shorter clip, the balanced model, or device dictation."]);}}
+ }catch(e){if(id===serial){message("Speech recognition failed",e.message);showWarnings(["The recording is held in memory so you can retry without speaking again. Nothing was uploaded."]);}}
  finally{if(id===serial)setState("idle");}
 }
 async function start(){
  if(state!=="idle")return;
- const id=++serial;original=raw.value;showWarnings([]);
+ const id=++serial;original=raw.value;retryAudio=null;showWarnings([]);
  if(engine.value!=="whisper"){await startNative(id);return;}
  if(!allowModel())return;
  setState("starting");message("Opening microphone","Allow microphone access to start.");
@@ -107,18 +108,19 @@ async function startNative(id){
  }catch(e){if(id===serial){native=null;setState("idle");message("Speech unavailable",e.message);}}
 }
 async function cancelCurrent(){
- serial++;const c=capture;capture=null;const n=native;native=null;try{n?.abort();}catch{}if(c)await c.cleanup();killWorker();raw.value=original;setState("idle");formatNow();message("Cancelled","Recording discarded; previous transcript preserved.");
+ serial++;retryAudio=null;const c=capture;capture=null;const n=native;native=null;try{n?.abort();}catch{}if(c)await c.cleanup();killWorker();raw.value=original;setState("idle");formatNow();message("Cancelled","Recording discarded; previous transcript preserved.");
 }
 async function prepare(){if(state!=="idle"||engine.value!=="whisper"||!allowModel())return;const id=++serial;original=raw.value;setState("processing");message("Preparing local speech","Downloading or loading model files.");try{await job("prepare",id);if(id===serial)message("Voice model ready","Start dictation whenever you like.");}catch(e){if(id===serial)message("Model setup failed",e.message);}finally{if(id===serial)setState("idle");}}
 async function devices(){try{const list=await navigator.mediaDevices.enumerateDevices();const current=mic.value;mic.replaceChildren(new Option("System default",""));let i=1;for(const d of list.filter(x=>x.kind==="audioinput"))mic.add(new Option(d.label||"Microphone "+i++,d.deviceId));if([...mic.options].some(o=>o.value===current))mic.value=current;}catch(e){message("Microphone list unavailable",e.message);}}
-record.onclick=start;stop.onclick=finish;cancel.onclick=cancelCurrent;$("prepare").onclick=prepare;$("devices").onclick=devices;
-$("fileButton").onclick=()=>{$("file").click();};$("file").onchange=async()=>{const file=$("file").files[0];$("file").value="";if(!file||state!=="idle")return;if(!allowModel())return;engine.value="whisper";settingsChanged();original=raw.value;const id=++serial;setState("processing");message("Reading audio file","Decoding on this device.");try{await runLocal(await decodeFile(file),id);}catch(e){if(id===serial){message("Audio file could not be decoded",e.message);setState("idle");}}};
+record.onclick=()=>state==="recording"?finish():start();stop.onclick=finish;
+$("retry").onclick=async()=>{if(state!=="idle"||!retryAudio||!allowModel())return;engine.value="whisper";settingsChanged();const id=++serial;await runLocal(retryAudio,id);};cancel.onclick=cancelCurrent;$("prepare").onclick=prepare;$("devices").onclick=devices;
+$("fileButton").onclick=()=>{$("file").click();};$("file").onchange=async()=>{const file=$("file").files[0];$("file").value="";if(!file||state!=="idle")return;if(!allowModel())return;retryAudio=null;engine.value="whisper";settingsChanged();original=raw.value;const id=++serial;setState("processing");message("Reading audio file","Decoding on this device.");try{await runLocal(await decodeFile(file),id);}catch(e){if(id===serial){message("Audio file could not be decoded",e.message);setState("idle");}}};
 function settingsChanged(){text($("engineBadge"),engine.value==="provider"?"Browser service":"On device");$("privacy").textContent=engine.value==="whisper"?"Whisper downloads model files and runs recognition on your device.":engine.value==="local"?"Uses the browser's on-device recognition if supported.":"The browser may process microphone audio remotely; consent is requested before every session.";$("model").disabled=engine.value!=="whisper";$("prepare").disabled=engine.value!=="whisper";$("mic").disabled=engine.value!=="whisper";}
-engine.onchange=settingsChanged;model.onchange=()=>{killWorker();message("Model selected","The next recording will prepare this model.");};mode.onchange=()=>formatNow(true);
+engine.onchange=settingsChanged;model.onchange=()=>{killWorker();message("Model selected","The next recording will prepare this model.");};mode.onchange=()=>{if(dirty&&!confirm("Replace your edited code with the new language interpretation?")){text($("reviewLabel"),"Code edited · rebuild to replace");return;}formatNow(true);};
 raw.addEventListener("input",preview);out.addEventListener("input",()=>{dirty=true;text($("reviewLabel"),"Edited");});
 $("format").onclick=()=>{formatNow(true);message("Code rebuilt","Review the interpretation before copying.");};
 $("example").onclick=()=>{raw.value=mode.value==="text"?"This is an ordinary dictation sample.":"def square x\nreturn x times x";formatNow(true);message("Example loaded","No microphone needed to try formatting.");};
-$("clear").onclick=()=>{raw.value="";out.value="";dirty=false;formatNow();message("Ready to listen","Speak naturally. Pause between statements.");};
+$("clear").onclick=()=>{retryAudio=null;$("retry").hidden=true;raw.value="";out.value="";dirty=false;formatNow();message("Ready to listen","Speak naturally. Pause between statements.");};
 $("copy").onclick=async()=>{if(!out.value)return;try{await navigator.clipboard.writeText(out.value);message("Copied","Paste into your editor when ready.");}catch{out.focus();out.select();message("Select and copy","Use your device's copy command.");}};
 document.addEventListener("keydown",e=>{if((e.ctrlKey||e.metaKey)&&e.shiftKey&&e.code==="Space"){e.preventDefault();if(state==="idle")start();else if(state==="recording")finish();}if(e.key==="Escape"&&state!=="idle")cancelCurrent();});
 window.addEventListener("pagehide",()=>{serial++;try{native?.abort();}catch{}capture?.cleanup();killWorker();});
