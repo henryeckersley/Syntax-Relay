@@ -24,6 +24,19 @@ def main():
         import os
         os.environ.setdefault("QT_QPA_PLATFORM","offscreen")
         import av, numpy, ctranslate2, onnxruntime, faster_whisper
+        if sys.platform=="darwin":
+            from syntax_relay import mac_native as m
+            with tempfile.TemporaryDirectory() as tmp:
+                os.environ["SYNTAX_RELAY_MODELS"]=str(Path(tmp)/"models")
+                app=m.A.NSApplication.sharedApplication()
+                relay=m.Relay.alloc().init().setup(Path(tmp)/"settings.json")
+                try:
+                    relay.sampleAction_(None)
+                    if str(relay.editor.string())!="def square(x):\n    return x * x":return 4
+                    relay.sourceAction_(None);relay.sourceAction_(None)
+                    if str(relay.editor.string())!="def square(x):\n    return x * x":return 5
+                    return 0
+                finally:relay.shutdown()
         from PySide6.QtWidgets import QApplication
         from syntax_relay import desktop
         from syntax_relay.grammar import transform

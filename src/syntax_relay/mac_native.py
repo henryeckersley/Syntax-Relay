@@ -30,6 +30,22 @@ def put(root,v,x,y,w,h):
     v.setFrame_(rect(x,y,w,h));root.addSubview_(v);return v
 def checkbox(s,target,action):
     return A.NSButton.checkboxWithTitle_target_action_(s,target,action)
+def brand_image(size=128):
+    image=A.NSImage.alloc().initWithSize_(NSMakeSize(size,size));image.lockFocus()
+    try:
+        s=size/128
+        A.NSColor.colorWithSRGBRed_green_blue_alpha_(.078,.106,.125,1.).setFill()
+        A.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(rect(3*s,3*s,122*s,122*s),28*s,28*s).fill()
+        A.NSColor.colorWithSRGBRed_green_blue_alpha_(.725,.984,.843,1.).setFill()
+        for i,h in enumerate((18,35,58,35,18)):
+            A.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(rect((37+12*i)*s,(128-h)/2*s,7*s,h*s),3.5*s,3.5*s).fill()
+        A.NSColor.colorWithSRGBRed_green_blue_alpha_(.93,.96,.95,1.).setStroke()
+        p=A.NSBezierPath.bezierPath();p.setLineWidth_(2.5*s);p.setLineCapStyle_(A.NSRoundLineCapStyle);p.setLineJoinStyle_(A.NSRoundLineJoinStyle)
+        for x,direction in ((26,-1),(102,1)):
+            p.moveToPoint_((x*s,48*s));p.lineToPoint_(((x+8*direction)*s,64*s));p.lineToPoint_((x*s,80*s))
+        p.stroke()
+    finally:image.unlockFocus()
+    return image
 def motion():
     try:return not A.NSWorkspace.sharedWorkspace().accessibilityDisplayShouldReduceMotion()
     except Exception:return True
@@ -55,7 +71,7 @@ class Relay(NSObject):
         self.events=queue.Queue();self.pool=ThreadPoolExecutor(max_workers=1)
         self.recorder=Recorder();self.recognizer=Recognizer();self.listener=None
         self.generation=0;self.closing=False;self.started=0.;self.hot=False;self.retry=None
-        self.hud_until=0.;self.hud_started=0.;self.preferences=None;self.writing=False
+        self.hud_until=0.;self.hud_started=0.;self.preferences=None;self.writing=False;self.edit_snapshot=None
         self.make_window();self.make_hud();self.make_menu()
         self.timer=NSTimer.scheduledTimerWithTimeInterval_target_selector_userInfo_repeats_(.05,self,"tick:",None,True)
         self.refresh()
@@ -72,8 +88,7 @@ class Relay(NSObject):
         root.setMaterial_(A.NSVisualEffectMaterialWindowBackground);root.setBlendingMode_(A.NSVisualEffectBlendingModeBehindWindow);root.setState_(A.NSVisualEffectStateFollowsWindowActiveState)
         self.window.setContentView_(root)
         mark=A.NSImageView.alloc().initWithFrame_(rect(0,0,40,40))
-        mark.setImage_(A.NSImage.imageWithSystemSymbolName_accessibilityDescription_("waveform.circle.fill","Relay"))
-        mark.setContentTintColor_(A.NSColor.systemMintColor());put(root,mark,26,408,42,42)
+        mark.setImage_(brand_image());mark.setImageScaling_(A.NSImageScaleProportionallyUpOrDown);put(root,mark,26,408,42,42)
         put(root,label("Relay",27,A.NSFontWeightSemibold),77,416,230,32)
         put(root,label("Local voice coding",12,secondary=True),79,399,240,19)
         put(root,button("Settings",self,"settingsAction:","gearshape"),530,418,106,32)
@@ -91,7 +106,7 @@ class Relay(NSObject):
         self.editor.setAutoresizingMask_(A.NSViewWidthSizable);self.editor.textContainer().setWidthTracksTextView_(True)
         self.scroll.setDocumentView_(self.editor);root.addSubview_(self.scroll)
         self.record=put(root,button("Set up voice",self,"recordAction:","mic.fill"),26,44,164,35)
-        self.record.setKeyEquivalent_("\r")
+        self.record.setKeyEquivalent_("")
         self.copy=put(root,button("Copy",self,"copyAction:","doc.on.doc"),198,44,92,35)
         self.source=put(root,button("Transcript",self,"sourceAction:"),298,44,114,35)
         self.sample=put(root,button("Try example",self,"sampleAction:"),420,44,117,35)
@@ -167,7 +182,7 @@ class Relay(NSObject):
             try:self.listener=listen(lambda:self.events.put(("start",)),lambda:self.events.put(("stop",)))
             except Exception:
                 self.settings.global_hotkey=False;self.save();self.say("Shortcut needs Accessibility / Input Monitoring permission.");return False
-        self.settings.global_hotkey=value;self.save();return True
+        self.settings.global_hotkey=value;self.save();self.hint.setStringValue_("⌃ ⌥ Space   ·   Enabled" if value else "⌃ ⌥ Space   ·   Enable in Settings");return True
 
     @objc.python_method
     def submit(self,kind,fn):
@@ -195,7 +210,7 @@ class Relay(NSObject):
             if hot:self.showAction_(None);self.say("Set up voice before using the shortcut.")
             else:self.setup_voice()
             return
-        self.hot=hot;self.retry=None
+        self.hot=hot;self.retry=None;self.edit_snapshot=str(self.editor.string())
         try:self.recorder.start()
         except Exception as e:self.say("Microphone unavailable. Check System Settings → Privacy & Security.");self.show_hud("Microphone unavailable",3);return
         self.state="recording";self.started=time.monotonic();self.refresh();self.say("Listening");self.show_hud("Listening")
@@ -222,7 +237,7 @@ class Relay(NSObject):
         if mode in ("python","python-strict"):
             error=check_python_module(self.code)
             if error:self.warnings.append(error)
-        self.raw_view=False;self.source.setTitle_("Transcript");self.editor.setString_(self.code)
+        self.raw_view=False;self.source.setTitle_("Transcript");self.editor.setString_(self.code);self.hint.setStringValue_("⌃ ⌥ Space   ·   Enabled" if self.settings.global_hotkey else "⌃ ⌥ Space   ·   Enable in Settings")
         self.say("Review: "+self.warnings[0] if self.warnings else "Ready to copy")
         return r
 
@@ -256,6 +271,8 @@ class Relay(NSObject):
                 elif kind=="processing":
                     if not value:self.say("No speech detected. Retry from the menu bar.");self.show_hud("No speech detected",3);continue
                     self.retry=None
+                    if not self.raw_view and self.edit_snapshot is not None and self.edit_snapshot!=self.code and self.edit_snapshot.strip():
+                        self.raw=value;self.source.setTitle_("New transcript");self.say("New transcript ready. Your edited code is preserved.");self.show_hud("Review in Relay",2);continue
                     try:self.format(value)
                     except Exception as exc:self.say("Review transcript: "+str(exc));self.raw=value;self.raw_view=True;self.editor.setString_(value);self.show_hud("Review transcript",3);continue
                     if self.hot and self.settings.copy_after and not self.warnings and self.code:
@@ -337,5 +354,5 @@ class Relay(NSObject):
         self.shutdown();A.NSApplication.sharedApplication().terminate_(None)
 
 def run():
-    app=A.NSApplication.sharedApplication();app.setActivationPolicy_(A.NSApplicationActivationPolicyRegular)
+    app=A.NSApplication.sharedApplication();app.setActivationPolicy_(A.NSApplicationActivationPolicyRegular);app.setApplicationIconImage_(brand_image())
     relay=Relay.alloc().init().setup();relay.showAction_(None);app.run();return 0
