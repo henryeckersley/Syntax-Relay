@@ -5,7 +5,7 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from PySide6.QtCore import Qt, Signal, QObject, QTimer
-from PySide6.QtGui import QFont, QIcon, QPixmap, QPainter, QColor, QPen
+from PySide6.QtGui import QFont, QIcon, QPixmap, QPainter, QColor, QPen, QPainterPath, QCursor, QShortcut, QKeySequence
 from PySide6.QtWidgets import (QApplication,QMainWindow,QWidget,QVBoxLayout,QHBoxLayout,QLabel,QPushButton,QComboBox,QPlainTextEdit,QCheckBox,QLineEdit,QSpinBox,QProgressBar,QSystemTrayIcon,QMenu,QFileDialog,QMessageBox)
 from .grammar import transform,check_python,MAX_INPUT
 from .natural import format_natural
@@ -14,40 +14,70 @@ from .settings import Settings,settings_path
 from .hotkey import listen
 from .target import foreground,external_target,allowed_editor,send_paste
 
-STYLE='''QWidget {background:#171b20;color:#e9eae7;font-size:13px;} QLabel#brand{font-size:28px;font-weight:700;color:#f4f3ed;} QLabel#eyebrow{font-size:11px;font-weight:700;color:#a4b1a8;} QLabel#status{font-size:14px;color:#b9e3bb;} QLabel#muted{color:#a6aeb3;} QPushButton,QComboBox,QSpinBox,QLineEdit{background:#252c33;border:1px solid #414b53;border-radius:7px;padding:9px;} QPushButton:hover{background:#353f47;} QPushButton:disabled{color:#778188;} QPushButton#record{background:#b9e3bb;color:#16251b;font-weight:700;padding:13px;} QPushButton#record:disabled{background:#485b4b;color:#a9b7aa;} QPlainTextEdit{background:#111519;border:1px solid #38434b;border-radius:8px;padding:10px;selection-background-color:#426c52;} QProgressBar{background:#252c33;border:0;border-radius:3px;min-height:5px;max-height:5px;} QProgressBar::chunk{background:#b9e3bb;border-radius:3px;} QCheckBox{spacing:8px;}'''
+STYLE='''QWidget {background:#15161c;color:#f3f3f0;font-size:13px;} QLabel#brand{font-size:29px;font-weight:750;color:#f3f3f0;} QLabel#eyebrow{font-size:11px;font-weight:700;color:#a4a6b6;} QLabel#status{font-size:14px;color:#c8bcff;font-weight:600;} QLabel#muted{color:#989cae;} QPushButton,QComboBox,QSpinBox,QLineEdit{background:#242631;border:1px solid #393c49;border-radius:8px;padding:9px;} QPushButton:hover{background:#303340;} QPushButton:disabled{color:#747789;} QPushButton#record,QPushButton#copy{background:#c8bcff;color:#27203d;font-weight:700;padding:13px;} QPushButton#record:disabled{background:#504862;color:#a39ab8;} QPlainTextEdit{background:#1c1e27;border:1px solid #393c49;border-radius:10px;padding:12px;selection-background-color:#52466f;} QProgressBar{background:#303340;border:0;border-radius:3px;min-height:5px;max-height:5px;} QProgressBar::chunk{background:#c8bcff;border-radius:3px;} QCheckBox{spacing:8px;} QWidget#hud{background:#22242e;border:1px solid #4c4863;border-radius:16px;}'''
 
 class Events(QObject):
     start=Signal(); stop=Signal(); done=Signal(int,str,object,object)
 
 
 def icon():
-    p=QPixmap(64,64); p.fill(Qt.GlobalColor.transparent)
-    painter=QPainter(p); painter.setRenderHint(QPainter.RenderHint.Antialiasing); painter.setBrush(QColor('#b9e3bb')); painter.setPen(Qt.PenStyle.NoPen); painter.drawRoundedRect(3,3,58,58,14,14)
-    pen=QPen(QColor('#17251b'),4); pen.setCapStyle(Qt.PenCapStyle.RoundCap); painter.setPen(pen)
-    for x,y in [(16,9),(24,17),(32,23),(40,15),(48,8)]: painter.drawLine(x,32-y//2,x,32+y//2)
-    painter.end(); return QIcon(p)
+    p=QPixmap(128,128);p.fill(Qt.GlobalColor.transparent)
+    painter=QPainter(p);painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setPen(Qt.PenStyle.NoPen);painter.setBrush(QColor("#c8bcff"));painter.drawRoundedRect(0,0,128,128,28,28)
+    painter.scale(.25,.25)
+    path=QPainterPath();path.moveTo(119,119);path.lineTo(277,119);path.cubicTo(343,119,387,160,387,220);path.cubicTo(387,268,357,303,310,315);path.lineTo(392,393);path.lineTo(311,393);path.lineTo(229,312);path.lineTo(195,312);path.lineTo(195,393);path.lineTo(119,393);path.closeSubpath()
+    hole=QPainterPath();hole.moveTo(195,185);hole.lineTo(269,185);hole.cubicTo(295,185,310,197,310,216);hole.cubicTo(310,235,294,247,269,247);hole.lineTo(195,247);hole.closeSubpath()
+    painter.setBrush(QColor("#27203d"));painter.drawPath(path.subtracted(hole));painter.end();return QIcon(p)
+
+class RecordingHUD(QWidget):
+    """Non-activating indicator for dictation from another application."""
+    def __init__(self):
+        super().__init__(None,Qt.WindowType.Tool|Qt.WindowType.FramelessWindowHint|Qt.WindowType.WindowStaysOnTopHint|Qt.WindowType.WindowDoesNotAcceptFocus)
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating,True)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground,True)
+        self.setFixedSize(320,92)
+        outer=QVBoxLayout(self);outer.setContentsMargins(0,0,0,0)
+        panel=QWidget();panel.setObjectName("hud");outer.addWidget(panel)
+        box=QVBoxLayout(panel);box.setContentsMargins(16,12,16,12);box.setSpacing(8)
+        row=QHBoxLayout();mark=QLabel();mark.setPixmap(icon().pixmap(24,24));row.addWidget(mark)
+        self.label=QLabel("Listening");self.label.setObjectName("status");row.addWidget(self.label,1)
+        self.clock=QLabel("00:00");self.clock.setObjectName("muted");row.addWidget(self.clock);box.addLayout(row)
+        self.level=QProgressBar();self.level.setRange(0,100);self.level.setTextVisible(False);box.addWidget(self.level)
+    def display(self,message):
+        self.label.setText(message);screen=QApplication.screenAt(QCursor.pos()) or QApplication.primaryScreen()
+        if screen:
+            area=screen.availableGeometry();self.move(area.center().x()-self.width()//2,area.bottom()-self.height()-24)
+        self.show()
+    def update_level(self,level,seconds):
+        self.level.setValue(level);n=int(seconds);self.clock.setText(f"{n//60:02d}:{n%60:02d}")
 
 class Window(QMainWindow):
     def __init__(self):
-        super().__init__(); self.setWindowTitle('Syntax Relay'); self.setWindowIcon(icon()); self.resize(900,720); self.setMinimumSize(680,650)
+        super().__init__(); self.setWindowTitle('Syntax Relay'); self.setWindowIcon(icon()); self.resize(920,690); self.setMinimumSize(620,560)
         self.settings=Settings.load(settings_path()); self.recorder=Recorder(); self.recognizer=Recognizer(); self.pool=ThreadPoolExecutor(max_workers=1,thread_name_prefix='relay'); self.events=Events(); self.events.start.connect(self.global_start); self.events.stop.connect(self.global_stop); self.events.done.connect(self.completed)
-        self.state='idle'; self.generation=0; self.listener=None; self.origin=None; self.from_hotkey=False; self.overflow=False; self.closing=False; self.seconds=0
+        self.state='idle'; self.generation=0; self.listener=None; self.origin=None; self.from_hotkey=False; self.overflow=False; self.closing=False; self.seconds=0; self.hud=RecordingHUD(); self.output_dirty=False; self.writing_output=False
         root=QWidget(); self.setCentralWidget(root); layout=QVBoxLayout(root); layout.setContentsMargins(26,22,26,22); layout.setSpacing(12)
-        top=QHBoxLayout(); title=QLabel('Syntax Relay'); title.setObjectName('brand'); top.addWidget(title); top.addStretch(); local=QLabel('LOCAL  /  NO ACCOUNT'); local.setObjectName('eyebrow'); top.addWidget(local); layout.addLayout(top)
-        sub=QLabel('Speak in code. Keep control of what gets inserted.'); sub.setObjectName('muted'); layout.addWidget(sub)
+        top=QHBoxLayout(); brand_icon=QLabel(); brand_icon.setPixmap(icon().pixmap(38,38)); top.addWidget(brand_icon); title=QLabel('relay.'); title.setObjectName('brand'); top.addWidget(title); top.addStretch(); local=QLabel('LOCAL  /  NO ACCOUNT'); local.setObjectName('eyebrow'); top.addWidget(local); layout.addLayout(top)
+        sub=QLabel('Speak naturally. Pause between statements. Review code before using it.'); sub.setObjectName('muted'); layout.addWidget(sub)
         controls=QHBoxLayout(); self.mode=QComboBox(); self.mode.addItem('Python · natural','python'); self.mode.addItem('Python · exact commands','python-strict'); self.mode.addItem('Generic code','generic'); self.mode.addItem('Plain dictation','text'); self.mode.setCurrentIndex(self.mode.findData(self.settings.mode)); controls.addWidget(self.mode,1)
-        self.model=QComboBox(); self.model.addItems(list(MODELS)); self.model.setCurrentText(self.settings.model); controls.addWidget(self.model,1)
+        self.model=QComboBox(); self.model.addItems(list(MODELS)); self.model.setToolTip('tiny/base for speed; small or medium for improved recognition. Models run locally.'); self.model.setCurrentText(self.settings.model); controls.addWidget(self.model,1)
         self.install=QPushButton('Install model'); self.install.clicked.connect(self.download); controls.addWidget(self.install); layout.addLayout(controls)
         recrow=QHBoxLayout(); self.record=QPushButton('Start recording'); self.record.setObjectName('record'); self.record.clicked.connect(self.toggle); recrow.addWidget(self.record,2); self.cancel=QPushButton('Cancel'); self.cancel.clicked.connect(self.abort); recrow.addWidget(self.cancel); self.file=QPushButton('Audio file…'); self.file.clicked.connect(self.open_file); recrow.addWidget(self.file); layout.addLayout(recrow)
-        self.meter=QProgressBar(); self.meter.setRange(0,100); self.meter.setTextVisible(False); layout.addWidget(self.meter); self.status=QLabel(); self.status.setObjectName('status'); self.status.setWordWrap(True); layout.addWidget(self.status)
-        split=QHBoxLayout(); left=QVBoxLayout(); right=QVBoxLayout(); a=QLabel('01  /  SPOKEN TRANSCRIPT'); a.setObjectName('eyebrow'); left.addWidget(a); self.raw=QPlainTextEdit(); self.raw.setUndoRedoEnabled(True); self.raw.setPlaceholderText('def square x, return x times x'); left.addWidget(self.raw); b=QLabel('02  /  EDITABLE OUTPUT'); b.setObjectName('eyebrow'); right.addWidget(b); self.output=QPlainTextEdit(); mono=QFont('Menlo' if sys.platform=='darwin' else 'Consolas' if sys.platform=='win32' else 'monospace',13); mono.setStyleHint(QFont.StyleHint.Monospace); self.output.setFont(mono); self.output.setPlaceholderText('Your formatted code appears here.'); right.addWidget(self.output); split.addLayout(left,1); split.addLayout(right,1); layout.addLayout(split,1)
-        actions=QHBoxLayout(); self.format=QPushButton('Format transcript'); self.format.clicked.connect(self.reformat); actions.addWidget(self.format); self.copy=QPushButton('Copy output'); self.copy.clicked.connect(self.copy_output); actions.addWidget(self.copy); self.clear=QPushButton('Clear'); self.clear.clicked.connect(self.clear_text); actions.addWidget(self.clear); actions.addStretch(); self.validation=QLabel(''); self.validation.setWordWrap(True); actions.addWidget(self.validation,1); layout.addLayout(actions)
-        prefs=QHBoxLayout(); self.hotkey=QCheckBox('Global hold shortcut'); self.hotkey.setToolTip('Control + Option/Alt + Space. Requires system keyboard permissions.'); self.hotkey.toggled.connect(self.hotkey_changed); prefs.addWidget(self.hotkey); self.auto=QCheckBox('Auto-paste single line'); self.auto.setToolTip('Only after global dictation, in TextEdit or Notepad. Multiline code is copied only if enabled.'); self.auto.setEnabled(sys.platform in ('darwin','win32')); self.auto.toggled.connect(self.auto_changed); prefs.addWidget(self.auto); self.auto_copy=QCheckBox('Copy after shortcut'); self.auto_copy.setToolTip('Replace clipboard with successful output after global dictation. Off by default each session.'); prefs.addWidget(self.auto_copy); prefs.addStretch(); prefs.addWidget(QLabel('Indent')); self.indent=QSpinBox(); self.indent.setRange(1,8); self.indent.setValue(self.settings.indent); prefs.addWidget(self.indent); layout.addLayout(prefs)
-        self.vocab=QLineEdit(self.settings.vocabulary); self.vocab.setMaxLength(500); self.vocab.setPlaceholderText('Vocabulary hints (optional): pandas, HTTP, myVariable'); layout.addWidget(self.vocab)
+        self.meter=QProgressBar(); self.meter.setRange(0,100); self.meter.setTextVisible(False); layout.addWidget(self.meter); self.status=QLabel(); self.status.setObjectName('status'); self.status.setWordWrap(True); self.status.setTextFormat(Qt.TextFormat.PlainText); layout.addWidget(self.status)
+        split=QHBoxLayout(); left=QVBoxLayout(); right=QVBoxLayout(); a=QLabel('01  /  WHAT YOU SAID'); a.setObjectName('eyebrow'); left.addWidget(a); self.raw=QPlainTextEdit(); self.raw.setUndoRedoEnabled(True); self.raw.setPlaceholderText('def square x, return x times x'); left.addWidget(self.raw); b=QLabel('02  /  YOUR CODE'); b.setObjectName('eyebrow'); right.addWidget(b); self.output=QPlainTextEdit(); mono=QFont('Menlo' if sys.platform=='darwin' else 'Consolas' if sys.platform=='win32' else 'monospace',13); mono.setStyleHint(QFont.StyleHint.Monospace); self.output.setFont(mono); self.output.setPlaceholderText('Your formatted code appears here.'); right.addWidget(self.output); split.addLayout(left,1); split.addLayout(right,1); layout.addLayout(split,1)
+        actions=QHBoxLayout(); self.format=QPushButton('Rebuild code'); self.format.clicked.connect(self.reformat); actions.addWidget(self.format); self.copy=QPushButton('Copy code'); self.copy.setObjectName('copy'); self.copy.clicked.connect(self.copy_output); actions.addWidget(self.copy); self.clear=QPushButton('Clear'); self.clear.clicked.connect(self.clear_text); actions.addWidget(self.clear); actions.addStretch(); self.validation=QLabel(''); self.validation.setWordWrap(True); actions.addWidget(self.validation,1); layout.addLayout(actions)
+        self.advanced_button=QPushButton('Voice settings'); self.advanced_button.setCheckable(True); layout.addWidget(self.advanced_button,0,Qt.AlignmentFlag.AlignLeft)
+        self.advanced=QWidget(); advanced_layout=QVBoxLayout(self.advanced); advanced_layout.setContentsMargins(0,0,0,0); layout.addWidget(self.advanced); self.advanced.setVisible(False); self.advanced_button.toggled.connect(self.advanced.setVisible)
+        prefs=QHBoxLayout(); self.hotkey=QCheckBox('Global hold shortcut'); self.hotkey.setToolTip('Control + Option/Alt + Space. Requires system keyboard permissions.'); self.hotkey.toggled.connect(self.hotkey_changed); prefs.addWidget(self.hotkey); self.auto=QCheckBox('Auto-paste single line'); self.auto.setToolTip('Only after global dictation, in TextEdit or Notepad. Multiline code is copied only if enabled.'); self.auto.setEnabled(sys.platform in ('darwin','win32')); self.auto.toggled.connect(self.auto_changed); prefs.addWidget(self.auto); self.auto_copy=QCheckBox('Copy after shortcut'); self.auto_copy.setToolTip('Replace clipboard with successful output after global dictation. Off by default each session.'); prefs.addWidget(self.auto_copy); prefs.addStretch(); prefs.addWidget(QLabel('Indent')); self.indent=QSpinBox(); self.indent.setRange(1,8); self.indent.setValue(self.settings.indent); prefs.addWidget(self.indent); advanced_layout.addLayout(prefs)
+        self.vocab=QLineEdit(self.settings.vocabulary); self.vocab.setMaxLength(500); self.vocab.setPlaceholderText('Vocabulary hints (optional): pandas, HTTP, myVariable'); advanced_layout.addWidget(self.vocab)
+        microw=QHBoxLayout(); self.device=QComboBox(); self.device.addItem('System default microphone',None); microw.addWidget(self.device,1); self.refresh_devices=QPushButton('Refresh microphones'); self.refresh_devices.clicked.connect(self.list_devices); microw.addWidget(self.refresh_devices); advanced_layout.addLayout(microw)
         footer=QLabel('Hold Ctrl + Alt/Option + Space  ·  Release to transcribe  ·  90-second limit  ·  No audio history'); footer.setObjectName('muted'); footer.setWordWrap(True); layout.addWidget(footer)
         self.tray=None
         if QSystemTrayIcon.isSystemTrayAvailable():
             self.tray=QSystemTrayIcon(icon(),self); menu=QMenu(); menu.addAction('Open Syntax Relay',self.show_window); menu.addAction('Start / stop recording',self.toggle); menu.addAction('Cancel recording',self.abort); menu.addSeparator(); menu.addAction('Quit',self.quit); self.tray.setContextMenu(menu); self.tray.activated.connect(lambda why:self.show_window() if why==QSystemTrayIcon.ActivationReason.DoubleClick else None); self.tray.show()
+        self.local_shortcut=QShortcut(QKeySequence('Ctrl+Shift+Space'),self); self.local_shortcut.activated.connect(self.toggle)
+        self.preview_timer=QTimer(self); self.preview_timer.setSingleShot(True); self.preview_timer.setInterval(150); self.preview_timer.timeout.connect(self.preview)
+        self.raw.textChanged.connect(self.raw_changed); self.output.textChanged.connect(self.output_changed)
         self.timer=QTimer(self); self.timer.setInterval(100); self.timer.timeout.connect(self.tick)
         self.mode.currentIndexChanged.connect(self.preference_changed); self.model.currentTextChanged.connect(self.model_changed); self.indent.valueChanged.connect(self.preference_changed); self.vocab.editingFinished.connect(self.preference_changed); self.output.textChanged.connect(self.validate)
         self.update_controls(); self.ready_message()
@@ -61,10 +91,10 @@ class Window(QMainWindow):
     def ready_message(self): self.message('Ready to record.' if installed(self.model.currentText()) else 'Install a speech model to record. Text formatting works immediately.')
     def update_controls(self):
         idle=self.state=='idle'; recording=self.state=='recording'
-        for w in (self.mode,self.model,self.install,self.file,self.format,self.clear,self.indent,self.vocab): w.setEnabled(idle)
-        self.record.setEnabled(recording or (idle and installed(self.model.currentText())))
-        self.record.setText('Stop recording' if recording else 'Start recording')
-        self.cancel.setEnabled(recording or self.state=='processing'); self.install.setText('Installed' if installed(self.model.currentText()) else 'Install model'); self.install.setEnabled(idle and not installed(self.model.currentText()))
+        for w in (self.mode,self.model,self.install,self.file,self.format,self.clear,self.indent,self.vocab,self.device,self.refresh_devices): w.setEnabled(idle)
+        self.record.setEnabled(recording or idle)
+        self.record.setText('Stop recording' if recording else 'Start dictation' if installed(self.model.currentText()) else 'Set up voice')
+        self.raw.setReadOnly(not idle); self.output.setReadOnly(not idle); self.cancel.setEnabled(recording or self.state=='processing'); self.install.setText('Installed' if installed(self.model.currentText()) else 'Install model'); self.install.setEnabled(idle and not installed(self.model.currentText()))
     def model_changed(self,*_):
         self.preference_changed()
         if self.state=='idle' and installed(self.model.currentText()): self.preload()
@@ -94,7 +124,7 @@ class Window(QMainWindow):
         future=self.pool.submit(fn)
         def complete(f):
             try: value=f.result(); error=None
-            except Exception as exc: value=None; error=type(exc).__name__
+            except Exception as exc: value=None; error=type(exc).__name__+': '+str(exc)[:220]
             if not self.closing: self.events.done.emit(generation,kind,value,error)
         future.add_done_callback(complete)
     def preload(self):
@@ -107,7 +137,9 @@ class Window(QMainWindow):
         if self.state=='recording' and self.from_hotkey: self.finish()
     def toggle(self):
         if self.state=='recording': self.finish()
-        elif self.state=='idle': self.begin(False)
+        elif self.state=='idle':
+            if not installed(self.model.currentText()): self.download()
+            else: self.begin(False)
     def begin(self,hotkey):
         if not installed(self.model.currentText()): self.message('Install a speech model first.'); return
         self.origin=None
@@ -115,17 +147,20 @@ class Window(QMainWindow):
             try: self.origin=foreground()
             except Exception: pass
         self.from_hotkey=hotkey; self.overflow=False
-        try: self.recorder.start()
+        try: self.recorder.start(self.device.currentData())
         except Exception: self.message('Microphone unavailable. Check permissions and the default input device.'); return
-        self.state='recording'; self.record_started=time.monotonic(); self.seconds=0; self.update_controls(); self.timer.start(); self.message('Listening · pause between statements; say return when you mean return.')
+        self.state='recording'; self.record_started=time.monotonic(); self.seconds=0; self.update_controls(); self.timer.start(); self.message('Listening · pause between statements.');
+        if hotkey:self.hud.update_level(0,0);self.hud.display('Listening')
     def tick(self):
         self.seconds=time.monotonic()-self.record_started; self.meter.setValue(min(100,int(self.recorder.level()*350)))
+        if self.from_hotkey:self.hud.update_level(self.meter.value(),self.seconds)
         if self.seconds>=MAX_SECONDS: self.finish()
     def finish(self):
         self.timer.stop(); self.meter.setValue(0)
+        if self.from_hotkey:self.hud.display('Transcribing…')
         try: audio,self.overflow=self.recorder.stop()
-        except Exception: self.state='idle'; self.update_controls(); self.message('Recording could not be finalized. Try again.'); return
-        if audio is None or self.overflow: self.state='idle'; self.update_controls(); self.message('Audio capture was interrupted. Please record again.'); return
+        except Exception: self.state='idle'; self.update_controls(); self.hud.hide(); self.message('Recording could not be finalized. Try again.'); return
+        if audio is None or self.overflow: self.state='idle'; self.update_controls(); self.hud.hide(); self.message('Audio capture was interrupted. Please record again.'); return
         name=self.model.currentText(); mode=self.mode.currentData(); vocab=self.vocab.text(); self.message('Transcribing on this device…'); self.submit('processing',lambda:self.recognizer.transcribe(audio,name,mode,vocab))
     def open_file(self):
         if not installed(self.model.currentText()): self.message('Install a speech model first.'); return
@@ -143,18 +178,18 @@ class Window(QMainWindow):
             self.timer.stop(); self.meter.setValue(0)
             try: self.recorder.stop(discard=True)
             except Exception: pass
-            self.state='idle'; self.origin=None; self.update_controls(); self.message('Recording discarded.')
+            self.state='idle'; self.origin=None; self.hud.hide(); self.update_controls(); self.message('Recording discarded.')
         elif self.state=='processing':
             self.state='discarding'; self.origin=None; self.update_controls(); self.message('Discarding result when recognition finishes…')
     def completed(self,generation,kind,value,error):
         if generation!=self.generation or self.closing: return
-        discarded=self.state=='discarding'; self.state='idle'; self.update_controls()
+        discarded=self.state=='discarding'; self.state='idle'; self.hud.hide(); self.update_controls()
         if discarded: self.message('Result discarded.'); return
         if error: self.message(f'{kind.capitalize()} failed ({error}). Check model files, microphone permissions, and setup instructions.'); return
         if kind=='installing': self.message('Model installed.'); self.preload(); return
         if kind=='loading': self.ready_message(); return
         if not value: self.message('No speech detected.'); return
-        self.raw.setPlainText(value); result=self.reformat()
+        self.output_dirty=False; self.raw.setPlainText(value); result=self.reformat()
         if result is not None and self.settings.auto_paste and self.mode.currentData()!='python' and self.from_hotkey and not result.warnings and (self.mode.currentData() not in ('python','python-strict') or check_python(result.text) is None) and result.text and all(c.isprintable() for c in result.text) and len(result.text)<=2000:
             try:
                 if external_target(self.origin) and allowed_editor(self.origin) and foreground()==self.origin:
@@ -162,12 +197,28 @@ class Window(QMainWindow):
                     if foreground()==self.origin: send_paste(); self.message('Paste shortcut sent; verify the result in your editor.'); return
             except Exception: pass
         if result is not None and self.from_hotkey and self.auto_copy.isChecked() and result.text and not result.warnings:
-            QApplication.clipboard().setText(result.text); self.message('Output copied. Review before pasting.'); return
+            QApplication.clipboard().setText(result.text); self.message('Output copied. Review before pasting.'); self.hud.display('Copied · ready to paste'); QTimer.singleShot(1600,self.hud.hide); return
         if not result or not result.warnings: self.message('Transcription ready. Review or copy the output.')
+        if self.from_hotkey:self.hud.display('Code ready · open Relay'); QTimer.singleShot(1800,self.hud.hide)
+    def list_devices(self):
+        try:
+            import sounddevice as sd
+            current=self.device.currentData(); self.device.clear(); self.device.addItem('System default microphone',None)
+            for index,dev in enumerate(sd.query_devices()):
+                if dev['max_input_channels']>0:self.device.addItem(str(dev['name']),index)
+            index=self.device.findData(current)
+            if index>=0:self.device.setCurrentIndex(index)
+        except Exception:self.message('Microphone list unavailable. Use system audio settings.')
+    def raw_changed(self):
+        if self.state=='idle':self.preview_timer.start()
+    def output_changed(self):
+        if not self.writing_output:self.output_dirty=True
+    def preview(self):
+        if self.state=='idle' and not self.output_dirty:self.reformat()
     def reformat(self):
         try: result=(format_natural(self.raw.toPlainText(),indent_width=self.indent.value()) if self.mode.currentData()=='python' else transform(self.raw.toPlainText(),'python' if self.mode.currentData()=='python-strict' else self.mode.currentData(),indent_width=self.indent.value()))
         except ValueError as exc: self.message(str(exc)); return None
-        self.output.setPlainText(result.text); self.validate()
+        self.writing_output=True; self.output.setPlainText(result.text); self.writing_output=False; self.output_dirty=False; self.validate()
         self.message(' · '.join(result.warnings) if result.warnings else 'Output ready.'); return result
     def validate(self):
         text=self.output.toPlainText()
@@ -176,13 +227,13 @@ class Window(QMainWindow):
     def copy_output(self):
         text=self.output.toPlainText()
         if text: QApplication.clipboard().setText(text); self.message('Copied to clipboard.')
-    def clear_text(self): self.raw.clear(); self.output.clear(); self.message('Workspace cleared.')
+    def clear_text(self): self.raw.clear(); self.writing_output=True; self.output.clear(); self.writing_output=False; self.output_dirty=False; self.message('Workspace cleared.')
     def closeEvent(self,event):
         if self.tray and not self.closing: self.hide(); event.ignore()
         else: self.quit(); event.accept()
     def quit(self):
         if self.closing: return
-        self.closing=True; self.timer.stop()
+        self.closing=True; self.timer.stop(); self.preview_timer.stop(); self.hud.close()
         if self.listener: self.listener.stop()
         if self.state=='recording':
             try: self.recorder.stop(discard=True)
