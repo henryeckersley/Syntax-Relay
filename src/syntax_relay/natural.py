@@ -87,7 +87,8 @@ def _split(line):
     for m in re.finditer(r"\b(?:async\s+def|def|class|return|print|if|elif|else|for|while|try|except|finally|with|raise|assert|pass|break|continue|import|from|yield|set|let|increase|decrease)\b",line,re.I):
         if m.start()==start: continue
         left=line[start:m.start()].strip(); right=line[m.start():].strip(); word=m[0].lower()
-        if HEADER.match(left): left=left.rstrip(",.").rstrip()
+        if HEADER.match(left): left=re.sub(r"\s+then$","",left.rstrip(",.").rstrip(),flags=re.I)
+        elif left.endswith("."): left=left[:-1].rstrip()
         if not left or _depth(left)>0 or not _complete(left): continue
         # "return print(...)", "from x import y", and comprehension/ternary syntax.
         if re.fullmatch(r"(?:return|yield|raise|assert|from|import|for|if|while|with|async)",left,re.I): continue
@@ -111,7 +112,7 @@ def _split(line):
         offset=0
         for mark in marks[1:]:
             if mark[1].lower() in {"double","not","plus","minus","times","divide","is"}:continue
-            before=part[offset:mark.start()].strip()
+            before=part[offset:mark.start()].strip().rstrip(".").rstrip()
             if _depth(before)==0 and _complete(before):
                 result.append(before);offset=mark.start()
         result.append(part[offset:].strip())
@@ -129,6 +130,7 @@ def _render(line,known,values):
     line=re.sub(r"^(?:increase|increment)\s+(.+?)\s+by\s+","\\1 plus equals ",line,flags=re.I)
     line=re.sub(r"^(?:decrease|decrement)\s+(.+?)\s+by\s+","\\1 minus equals ",line,flags=re.I)
     line=re.sub(r"^function\s+","def ",line,flags=re.I)
+    if HEADER.match(line): line=re.sub(r"\s+then[,.]?$","",line,flags=re.I)
     assign=re.match(r"^([A-Za-z_]\w*(?:\s+[A-Za-z_]\w*){0,4})\s+(?:equals|assign|equal sign|=)\s*(.*)$",line,re.I)
     if assign and not HEADER.match(line) and assign[1].lower().split()[0] not in KEYWORDS and assign[1].lower().split()[-1] not in {"plus","minus","times","divide","double","not"}:
         label=assign[1];name="_".join(label.split()) if " " in label else label
@@ -159,9 +161,10 @@ def _render(line,known,values):
                 rest=", ".join(rest.split());warnings.append("Inferred function parameter boundaries.")
             code=(m[1] or "")+"def "+m[2]+"("+rest+"):"
     # Range shorthand and simple calls, not arbitrary code generation.
+    code=re.sub(r"\brange\s+(-?[\w.]+(?:,\s*-?[\w.]+){1,2})",r"range(\1)",code)
     code=re.sub(r"\brange\s+from\s+([-\w.]+)\s+to\s+([-\w.]+)",r"range(\1, \2)",code)
     code=re.sub(r"\brange\s+([-\w.]+)(?![\w.(])",r"range(\1)",code)
-    m=re.match(r"^(print|len|int|float|str|list|tuple|set|sum|max|min|abs|input)\s+(.+)$",code)
+    m=re.match(r"^((?:return\s+)?(?:print|len|int|float|str|list|tuple|set|sum|max|min|abs|input))\s+(.+)$",code)
     if m and not m[2].startswith("("):
         expr=m[2]
         try: ast.parse(expr,mode="eval")
@@ -220,6 +223,9 @@ def format_natural(source,*,indent_width=4):
         if re.match(r"^return\s+(?=[A-Za-z_]\w*\s+(?:equals|assign|equal sign)\b)",raw,re.I) and lines:
             raw=re.sub(r"^return\s+","",raw,flags=re.I)
             warnings.append("Interpreted return before a new assignment as a line break.")
+        if re.match(r"^return\s+(?:print|set|let|def|class|if|for|while)\b",raw,re.I) and lines and not any(k=="def" for k,_ in stack):
+            raw=re.sub(r"^return\s+","",raw,flags=re.I)
+            warnings.append("Interpreted return between statements as a line break.")
         if re.fullmatch(r"return[.?!]?",raw,re.I) and not any(k=="def" for k,_ in stack) and lines:
             warnings.append("Interpreted standalone return as a line break; review if you meant the Python keyword.")
             continue
