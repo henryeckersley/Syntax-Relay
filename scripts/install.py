@@ -1,0 +1,109 @@
+#!/usr/bin/env python3
+"""Install and launch Relay without relying on the active shell environment.
+
+This bootstrap intentionally runs on older Python versions (3.8+).
+"""
+import argparse
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+ENV = ROOT / ".venv-relay"
+SUPPORTED = {(3, 11), (3, 12)}
+PROBE = "import json,sys,platform; print(json.dumps([list(sys.version_info[:2]),platform.machine(),sys.executable]))"
+SMOKE = "import numpy, sounddevice, av, ctranslate2, onnxruntime, faster_whisper; from PySide6.QtWidgets import QApplication; from syntax_relay.grammar import transform; assert transform('x equals one','python').text == 'x = 1'"
+
+def candidates():
+    if sys.platform == "win32":
+        yield ["py", "-3.12"]
+        yield ["py", "-3.11"]
+    for name in ("python3.12", "python3.11"):
+        for location in ("/opt/homebrew/bin", "/usr/local/bin", "/Library/Frameworks/Python.framework/Versions/" + name[6:] + "/bin"):
+            p = Path(location) / name
+            if p.is_file():
+                yield [str(p)]
+        if shutil.which(name):
+            yield [name]
+    yield [sys.executable]
+
+def inspect(command):
+    try:
+        output = subprocess.check_output(command + ["-c", PROBE], text=True, timeout=10, stderr=subprocess.DEVNULL)
+        version, machine, executable = json.loads(output)
+        if tuple(version) in SUPPORTED:
+            return executable, machine
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
+    return None
+
+def find_python():
+    for command in candidates():
+        result = inspect(command)
+        if result:
+            return result[0]
+    return None
+
+def run(command, timeout=1200, **kwargs):
+    subprocess.run([str(x) for x in command], cwd=str(ROOT), check=True, timeout=timeout, **kwargs)
+
+def install(bootstrap=False):
+    if sys.platform == "darwin":
+        import platform
+        version = platform.mac_ver()[0]
+        if version and int(version.split(".")[0]) < 13:
+            raise RuntimeError("Desktop installation requires macOS 13 or newer.")
+    python = find_python()
+    if not python and bootstrap and sys.platform == "darwin":
+        brew = shutil.which("brew") or next((str(p) for p in (Path("/opt/homebrew/bin/brew"), Path("/usr/local/bin/brew")) if p.is_file()), None)
+        if brew:
+            run([brew, "install", "python@3.12"])
+            python = find_python()
+    if not python:
+        raise RuntimeError("Install Python 3.12 from https://www.python.org/downloads/ (or run brew install python@3.12), then rerun this command. Python 3.9 is not supported.")
+    binary = ENV / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
+    if ENV.exists() and (not (ENV / "pyvenv.cfg").is_file() or not inspect([str(binary)])):
+        raise RuntimeError("Existing .venv-relay is incomplete or incompatible. Rename that folder to preserve it, then rerun.")
+    if not ENV.exists():
+        print("Creating isolated environment with " + python, flush=True)
+        run([python, "-m", "venv", ENV])
+    print("Updating installation tools...", flush=True)
+    pip = [binary, "-m", "pip", "--disable-pip-version-check"]
+    run(pip + ["install", "--upgrade", "--only-binary=:all:", "pip>=25", "setuptools>=69", "wheel"])
+    print("Installing desktop dependencies (binary wheels only)...", flush=True)
+    run(pip + ["install", "--only-binary=:all:", ".[desktop]"])
+    run(pip + ["check"], timeout=60)
+    print("Checking installed imports and formatter...", flush=True)
+    run([binary, "-c", SMOKE], timeout=60)
+    print("Installation checks passed.", flush=True)
+    return binary
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--bootstrap", action="store_true", help="Install Python 3.12 using existing Homebrew if necessary (macOS only)")
+    parser.add_argument("--launch", action="store_true", help="Launch the app only after installation passes")
+    parser.add_argument("--check", action="store_true", help="Find a supported Python without installing anything")
+    args = parser.parse_args(argv)
+    try:
+        if args.check:
+            found = find_python()
+            print(found or "No supported Python 3.11 or 3.12 found.")
+            return 0 if found else 1
+        binary = install(args.bootstrap)
+        if args.launch:
+            return subprocess.call([str(binary), "-m", "syntax_relay.cli", "app"], cwd=str(ROOT))
+        print("Launch using: " + str(binary) + " -m syntax_relay.cli app")
+        return 0
+    except KeyboardInterrupt:
+        print("\nCancelled. No existing environment was deleted.", file=sys.stderr)
+        return 130
+    except (OSError, RuntimeError, subprocess.SubprocessError, ValueError) as exc:
+        print("Installation stopped: " + str(exc), file=sys.stderr)
+        print("Correct the error above, then rerun this installer. The application was not launched.", file=sys.stderr)
+        return 1
+
+if __name__ == "__main__":
+    raise SystemExit(main())
