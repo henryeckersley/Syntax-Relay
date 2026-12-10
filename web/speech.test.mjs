@@ -7,7 +7,9 @@ try{
  const page=await browser.newPage({permissions:["microphone"]});
  const failures=[];page.on("pageerror",e=>failures.push(e.message));page.on("dialog",d=>d.accept());
  await page.goto("http://127.0.0.1:8123/");
+ await page.locator(".settings summary").click();
  await page.locator("#model").selectOption("base");
+ await page.locator(".settings summary").click();
  page.on("requestfailed",r=>console.log("request failed",r.url(),r.failure()?.errorText));
  async function check(label){
  await page.waitForFunction(()=>/Ready to review|Speech recognition failed|No speech detected|Audio file could not be decoded/.test(document.getElementById("status").textContent),{},{timeout:600000});
