@@ -13,7 +13,7 @@ from .grammar import transform,check_python,MAX_INPUT
 from .natural import format_natural
 from .speech import Recorder,Recognizer,MODELS,installed,install_model,MAX_SECONDS
 from .settings import Settings,settings_path
-from .hotkey import listen
+from .hotkey import listen, SHORTCUTS, shortcut_label
 from .overlay import RecordingHUD,reduced_motion
 from .target import foreground,external_target,allowed_editor,send_paste
 
@@ -89,7 +89,10 @@ class Window(QMainWindow):
         explanation=QLabel('Choose how Relay listens and what happens when you release the shortcut.'); explanation.setWordWrap(True); settings_layout.addWidget(explanation)
         form=QFormLayout(); form.setSpacing(12)
         voice=QHBoxLayout();voice.addWidget(self.model,1);voice.addWidget(self.install);form.addRow('Voice quality',voice)
-        self.hotkey=QCheckBox('Enable global shortcut'); self.hotkey.setToolTip('Hold Control + Option/Alt + Space. Requires keyboard permission.');self.hotkey.toggled.connect(self.hotkey_changed);form.addRow('Shortcut',self.hotkey)
+        self.hotkey=QCheckBox('Enable global shortcut'); self.hotkey.setToolTip('Hold Control + Option/Alt + Space. Requires keyboard permission.');self.hotkey.toggled.connect(self.hotkey_changed);form.addRow('Global shortcut',self.hotkey)
+        self.chord=QComboBox();
+        for key in SHORTCUTS:self.chord.addItem(shortcut_label(key,sys.platform=='darwin'),key)
+        self.chord.setCurrentIndex(self.chord.findData(self.settings.shortcut));self.chord.currentIndexChanged.connect(self.chord_changed);form.addRow('Key combination',self.chord)
         self.hotkey_behavior=QComboBox();self.hotkey_behavior.addItem('Hold to speak','hold');self.hotkey_behavior.addItem('Press to start / stop','toggle');self.hotkey_behavior.setCurrentIndex(self.hotkey_behavior.findData(self.settings.hotkey_behavior));self.hotkey_behavior.currentIndexChanged.connect(self.shortcut_changed);form.addRow('Activation',self.hotkey_behavior)
         self.auto_copy=QCheckBox('Copy valid code after dictation'); self.auto_copy.setChecked(self.settings.copy_after);self.auto_copy.toggled.connect(self.copy_changed);form.addRow('After speaking',self.auto_copy)
         self.auto=QCheckBox('Automatically paste single lines in supported editors');self.auto.setEnabled(sys.platform in ('darwin','win32'));self.auto.toggled.connect(self.auto_changed);form.addRow('',self.auto)
@@ -99,11 +102,11 @@ class Window(QMainWindow):
         settings_layout.addLayout(form)
         privacy=QLabel('Voice models are downloaded from Hugging Face once. Recognition happens on this computer. Relay does not save audio or transcripts.');privacy.setWordWrap(True);privacy.setObjectName('muted');settings_layout.addWidget(privacy)
         done=QDialogButtonBox(QDialogButtonBox.StandardButton.Close);done.rejected.connect(self.preferences.close);settings_layout.addWidget(done)
-        footer=QLabel('Shortcut: Control + Option/Alt + Space · Enable in Settings'); footer.setObjectName('muted'); footer.setWordWrap(True); layout.addWidget(footer)
+        footer=QLabel(shortcut_label(self.settings.shortcut,sys.platform=='darwin')+' · Enable in Settings'); self.shortcut_footer=footer; footer.setObjectName('muted'); footer.setWordWrap(True); layout.addWidget(footer)
         self.tray=None
         if QSystemTrayIcon.isSystemTrayAvailable():
             self.tray=QSystemTrayIcon(icon(),self); menu=QMenu(); menu.addAction('Open Syntax Relay',self.show_window); menu.addAction('Start / stop recording',self.toggle); menu.addAction('Cancel recording',self.abort); menu.addSeparator(); menu.addAction('Quit',self.quit); self.tray.setContextMenu(menu); self.tray.activated.connect(lambda why:self.show_window() if why==QSystemTrayIcon.ActivationReason.DoubleClick else None); self.tray.show()
-        self.local_shortcut=QShortcut(QKeySequence('Ctrl+Shift+Space'),self); self.local_shortcut.activated.connect(self.toggle)
+        self.local_shortcut=QShortcut(QKeySequence('Ctrl+Alt+D'),self); self.local_shortcut.activated.connect(self.toggle)
         self.preview_timer=QTimer(self); self.preview_timer.setSingleShot(True); self.preview_timer.setInterval(150); self.preview_timer.timeout.connect(self.preview)
         self.raw.textChanged.connect(self.raw_changed); self.output.textChanged.connect(self.output_changed)
         self.timer=QTimer(self); self.timer.setInterval(50); self.timer.timeout.connect(self.tick)
@@ -122,6 +125,11 @@ class Window(QMainWindow):
             self.settings_animation=QVariantAnimation(self); self.settings_animation.setDuration(160); self.settings_animation.setStartValue(.6);self.settings_animation.setEndValue(1.);self.settings_animation.setEasingCurve(QEasingCurve.Type.OutCubic);self.settings_animation.valueChanged.connect(self.preferences.setWindowOpacity);self.settings_animation.start()
     def copy_changed(self,enabled):
         self.settings.copy_after=bool(enabled);self.save()
+    def chord_changed(self,*_):
+        self.settings.shortcut=self.chord.currentData();self.shortcut_footer.setText(shortcut_label(self.settings.shortcut,sys.platform=='darwin')+' · Enable in Settings');self.save()
+        if self.hotkey.isChecked():
+            if self.listener:self.listener.stop();self.listener=None
+            self.hotkey_changed(True)
     def shortcut_changed(self,*_):
         self.settings.hotkey_behavior=self.hotkey_behavior.currentData();self.save()
     def message(self,text):
@@ -133,7 +141,7 @@ class Window(QMainWindow):
         for w in (self.mode,self.model,self.install,self.file,self.format,self.clear,self.source_button,self.indent,self.vocab,self.device,self.refresh_devices): w.setEnabled(idle)
         self.record.setEnabled(recording or idle)
         self.record.setText('Stop recording' if recording else 'Downloading voice…' if self.state=='installing' else 'Loading voice…' if self.state=='loading' else 'Transcribing…' if self.state in ('processing','discarding') else 'Start dictation' if installed(self.model.currentText()) else 'Set up voice')
-        self.raw.setReadOnly(not idle); self.output.setReadOnly(not idle); self.cancel.setEnabled(recording or self.state=='processing'); self.install.setText('Installed' if installed(self.model.currentText()) else 'Install model'); self.install.setEnabled(idle and not installed(self.model.currentText())); self.setup_progress.setVisible(self.state in ('installing','loading','processing')); self.hotkey_behavior.setEnabled(idle); self.hotkey.setEnabled(idle)
+        self.raw.setReadOnly(not idle); self.output.setReadOnly(not idle); self.cancel.setEnabled(recording or self.state=='processing'); self.install.setText('Installed' if installed(self.model.currentText()) else 'Install model'); self.install.setEnabled(idle and not installed(self.model.currentText())); self.setup_progress.setVisible(self.state in ('installing','loading','processing')); self.hotkey_behavior.setEnabled(idle); self.hotkey.setEnabled(idle);self.chord.setEnabled(idle)
     def model_changed(self,*_):
         self.preference_changed()
         if self.state=='idle' and installed(self.model.currentText()): self.preload()
@@ -145,7 +153,7 @@ class Window(QMainWindow):
         except OSError: self.message('Could not save preferences; current session still works.')
     def hotkey_changed(self,enabled):
         if enabled:
-            try: self.listener=listen(self.events.start.emit,self.events.stop.emit)
+            try: self.listener=listen(self.events.start.emit,self.events.stop.emit,self.settings.shortcut)
             except Exception:
                 self.hotkey.blockSignals(True); self.hotkey.setChecked(False); self.hotkey.blockSignals(False); self.settings.global_hotkey=False; self.save(); self.message('Global shortcut unavailable. Grant keyboard permissions or use the record button.'); return
         elif self.listener:

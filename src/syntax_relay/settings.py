@@ -4,6 +4,7 @@ import json, os, tempfile
 from dataclasses import dataclass, asdict
 from pathlib import Path
 from .speech import MODELS
+from .hotkey import SHORTCUTS
 
 @dataclass
 class Settings:
@@ -15,6 +16,7 @@ class Settings:
     auto_paste: bool=False
     copy_after: bool=False
     hotkey_behavior: str='hold'
+    shortcut: str='ctrl-alt-space'
 
     @classmethod
     def load(cls,path):
@@ -29,7 +31,8 @@ class Settings:
                    indent=data.get('indent') if type(data.get('indent')) is int and 1<=data['indent']<=8 else 4,
                    global_hotkey=data.get('global_hotkey') is True, auto_paste=False,
                    copy_after=data.get('copy_after') is True,
-                   hotkey_behavior=data.get('hotkey_behavior') if data.get('hotkey_behavior') in ('hold','toggle') else 'hold')
+                   hotkey_behavior=data.get('hotkey_behavior') if data.get('hotkey_behavior') in ('hold','toggle') else 'hold',
+                   shortcut=data.get('shortcut') if data.get('shortcut') in SHORTCUTS else 'ctrl-alt-space')
 
     def save(self,path):
         path.parent.mkdir(parents=True,exist_ok=True)

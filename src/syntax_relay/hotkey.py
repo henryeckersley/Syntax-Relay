@@ -16,9 +16,23 @@ class Chord:
     def reset(self): self.down.clear(); self.active=False
 
 
-def listen(start,stop):
+SHORTCUTS=("ctrl-alt-space","ctrl-shift-space","ctrl-alt-r")
+def shortcut_label(name,mac=False):
+    return {
+        "ctrl-alt-space":"⌃ ⌥ Space" if mac else "Ctrl + Alt + Space",
+        "ctrl-shift-space":"⌃ ⇧ Space" if mac else "Ctrl + Shift + Space",
+        "ctrl-alt-r":"⌃ ⌥ R" if mac else "Ctrl + Alt + R",
+    }.get(name,"Ctrl + Alt + Space")
+
+def listen(start,stop,shortcut="ctrl-alt-space"):
     from pynput import keyboard
-    chord=Chord({keyboard.Key.ctrl,keyboard.Key.alt,keyboard.Key.space},start,stop)
+    if shortcut not in SHORTCUTS:raise ValueError("Unsupported shortcut.")
+    keys={
+        "ctrl-alt-space":{keyboard.Key.ctrl,keyboard.Key.alt,keyboard.Key.space},
+        "ctrl-shift-space":{keyboard.Key.ctrl,keyboard.Key.shift,keyboard.Key.space},
+        "ctrl-alt-r":{keyboard.Key.ctrl,keyboard.Key.alt,keyboard.KeyCode.from_char("r")},
+    }[shortcut]
+    chord=Chord(keys,start,stop)
     listener=keyboard.Listener(on_press=lambda k:chord.press(listener.canonical(k)),on_release=lambda k:chord.release(listener.canonical(k)))
     if not listener.IS_TRUSTED: raise PermissionError('Global hotkey needs Accessibility / Input Monitoring permission.')
     listener.start()

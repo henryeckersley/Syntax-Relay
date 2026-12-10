@@ -16,7 +16,9 @@ def test_native_workspace(tmp_path,monkeypatch):
         relay.sourceAction_(None);assert not relay.raw_view
         assert str(relay.editor.string())=="def square(x):\n    return x * x"
         relay.settingsAction_(None);assert relay.preferences is not None
-        relay.saveAction_(None)
+        relay.chord.selectItemAtIndex_(1);relay.saveAction_(None)
+        assert relay.settings.shortcut=='ctrl-shift-space'
+        assert m.Settings.load(tmp_path/'settings.json').shortcut=='ctrl-shift-space'
         relay.show_hud("Listening")
         assert relay.hud.isVisible()
     finally:relay.shutdown()
