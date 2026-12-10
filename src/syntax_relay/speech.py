@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import threading
+import re
 from pathlib import Path
 
 MODELS = {'tiny.en':'Systran/faster-whisper-tiny.en','base.en':'Systran/faster-whisper-base.en','small.en':'Systran/faster-whisper-small.en','medium.en':'Systran/faster-whisper-medium.en'}
@@ -152,7 +153,7 @@ class Recognizer:
         threads=max(1,min(8,available-1))
         self._model=WhisperModel(str(model_path(name)),device='cpu',compute_type=compute_type,local_files_only=True,cpu_threads=threads)
         self._name=name
-    def transcribe(self,audio,name='base.en',mode='text',vocabulary=''):
+    def transcribe(self,audio,name='small.en',mode='text',vocabulary=''):
         import numpy as np
         if not isinstance(audio,np.ndarray): raise ValueError('Expected a decoded audio array')
         if isinstance(audio,np.ndarray):
@@ -167,6 +168,13 @@ class Recognizer:
         options=dict(language="en",beam_size=5,word_timestamps=mode!="text",vad_filter=True,
                      vad_parameters={"threshold":0.35,"min_silence_duration_ms":500,"speech_pad_ms":400},
                      condition_on_previous_text=False,temperature=0.0,hotwords=hints or None)
+        # Preserve the entire capture in code modes; VAD can mistake spelled-out
+        # letters, short identifiers and quiet first words for non-speech.
+        if mode!="text":
+            options["vad_filter"]=False
+            options["initial_prompt"]="Python code dictation: def, for row in range, index, equals equals, return, underscore, colon."
+            options["compression_ratio_threshold"]=2.2
+            options["repetition_penalty"]=1.08
         segments,_=self._model.transcribe(audio,**options)
         segments=list(segments)
         # Recover speech clipped by VAD; no retry on silent input.
@@ -174,4 +182,9 @@ class Recognizer:
             options["vad_filter"]=False
             retry,_=self._model.transcribe(audio,**options)
             segments=[segment for segment in retry if getattr(segment,"no_speech_prob",1)<0.6 and getattr(segment,"avg_logprob",-10)>-1.2]
-        return layout_words(segments,mode)
+        result=layout_words(segments,mode)
+        if mode!="text" and segments:
+            original=" ".join(s.text.strip() for s in segments).strip()
+            if re.sub(r"\s+","",original).casefold()!=re.sub(r"\s+","",result).casefold():
+                result=original
+        return result
