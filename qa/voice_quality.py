@@ -1,0 +1,69 @@
+"""Actual speech-to-source benchmark. Synthetic voices, not human accuracy claims."""
+from __future__ import annotations
+import ast
+import argparse
+import json
+import subprocess
+import tempfile
+import time
+from pathlib import Path
+
+import numpy as np
+from syntax_relay.speech import RATE,Recognizer,install_model
+from syntax_relay.file_audio import read_audio
+from syntax_relay.natural import format_natural
+
+SAMPLES = [
+    ("two statements", ["x equals five", "print x"], "x = 5\nprint(x)"),
+    ("function", ["def square open parenthesis x close parenthesis colon", "return x times x"],
+     "def square(x):\n    return x * x"),
+    ("nested lookup", [
+        "def find underscore letter open parenthesis letter close parenthesis colon",
+        "for row in range five colon",
+        "for column in range five colon",
+        "if C I P H E R index row index column equals equals letter colon",
+        "return row comma column",
+    ], "def find_letter(letter):\n    for row in range(5):\n        for column in range(5):\n            if CIPHER[row][column] == letter:\n                return row, column"),
+]
+
+def synthesize(directory, phrases, voice, speed, pauses):
+    if not pauses:
+        phrases=[". ".join(phrases)]
+    arrays=[]
+    for i,phrase in enumerate(phrases):
+        wav=directory/f"voice-{i}.wav"
+        subprocess.run(["espeak-ng","-v",voice,"-s",str(speed),"-w",str(wav),phrase],check=True)
+        arrays.append(read_audio(wav))
+        if pauses and i<len(phrases)-1:arrays.append(np.zeros(int(.85*RATE),dtype=np.float32))
+    return np.concatenate(arrays)
+
+def equivalent(actual,expected):
+    try:
+        return ast.dump(ast.parse(actual),include_attributes=False)==ast.dump(ast.parse(expected),include_attributes=False)
+    except (SyntaxError,ValueError):return False
+
+def main():
+    parser=argparse.ArgumentParser()
+    parser.add_argument("--model",default="small.en")
+    parser.add_argument("--output",default="voice-quality.json")
+    args=parser.parse_args()
+    install_model(args.model)
+    rec=Recognizer()
+    rec.load(args.model)
+    reports=[]
+    with tempfile.TemporaryDirectory() as tmp:
+        directory=Path(tmp)
+        for label,phrases,expected in SAMPLES:
+            for voice,speed,paused in [("en-us",140,False),("en-gb",155,True)]:
+                audio=synthesize(directory,phrases,voice,speed,paused)
+                start=time.monotonic()
+                raw=rec.transcribe(audio,args.model,"python")
+                result=format_natural(raw)
+                ok=equivalent(result.text,expected)
+                entry={"case":label,"voice":voice,"pauses":paused,"audio_seconds":round(len(audio)/RATE,2),"inference_seconds":round(time.monotonic()-start,2),"raw":raw,"code":result.text,"expected":expected,"warnings":list(result.warnings),"exact_ast":ok}
+                reports.append(entry)
+                print(json.dumps(entry,ensure_ascii=False),flush=True)
+    Path(args.output).write_text(json.dumps({"model":args.model,"synthetic_voice_only":True,"passes":sum(r["exact_ast"] for r in reports),"total":len(reports),"results":reports},indent=2),encoding="utf-8")
+    return 0 if all(r["exact_ast"] for r in reports) else 1
+
+if __name__=="__main__":raise SystemExit(main())
