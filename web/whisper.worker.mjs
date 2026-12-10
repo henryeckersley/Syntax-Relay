@@ -10,6 +10,7 @@ const MODELS={
  small:["Xenova/whisper-small.en","fa16a75f5d91e83ecb6a2ccb690f14d91ef00ca4"]
 };
 let recognizer=null, loaded=null, busy=false;
+const RATE=16000;
 function send(kind,id,extra={}){self.postMessage({kind,id,...extra});}
 async function load(model,id){
  if(!Object.prototype.hasOwnProperty.call(MODELS,model))throw Error("Unknown local model");
@@ -21,17 +22,35 @@ async function load(model,id){
  });
  loaded=model;
 }
+function normalized(value){return String(value||"").replace(/\s+/g,"").toLowerCase();}
 function transcript(result,mode){
- if(mode!=="python"||!Array.isArray(result.chunks)||!result.chunks.length)return String(result.text||"").trim();
+ const original=String(result.text||"").trim();
+ if(mode!=="python"||!Array.isArray(result.chunks)||!result.chunks.length)return original;
  let text="",previous=null;
  for(const chunk of result.chunks){
    const [start,end]=Array.isArray(chunk.timestamp)?chunk.timestamp:[null,null];
-   const phrase=String(chunk.text||"").trim();
-   if(!phrase)continue;
-   if(text)text+=(previous!==null&&start!==null&&start-previous>=0.65)?"\n":" ";
-   text+=phrase;if(Number.isFinite(end))previous=end;
+   const phrase=String(chunk.text||"");
+   if(!phrase.trim())continue;
+   const boundary=previous!==null&&Number.isFinite(start)&&start-previous>=0.65;
+   if(text&&boundary)text+="\n"+phrase.trimStart();
+   else if(text&&!/\s$/.test(text)&&!/^\s|^[.,;:!?\)\]\}]/.test(phrase))text+=" "+phrase;
+   else text+=phrase;
+   if(Number.isFinite(end))previous=end;
  }
- return text.trim()||String(result.text||"").trim();
+ // The decoded transcript is authoritative. Do not trust word-alignment output
+ // if it introduces words or repeated phrases that are absent in the decoder text.
+ return normalized(text)===normalized(original)?text.trim():original;
+}
+function looping(text,seconds){
+ const words=String(text||"").trim().toLowerCase().match(/[\p{L}\p{N}_]+|[^\s]/gu)||[];
+ if(words.length>Math.max(28,seconds*12))return true;
+ for(let n=3;n<=Math.min(12,Math.floor(words.length/4));n++){
+   for(let i=0;i+4*n<=words.length;i++){
+     const pattern=words.slice(i,i+n).join(" ");
+     if([1,2,3].every(k=>words.slice(i+k*n,i+(k+1)*n).join(" ")===pattern))return true;
+   }
+ }
+ return false;
 }
 self.onmessage=async ({data})=>{
  const {id,kind,model,mode,audio}=data||{};
@@ -46,10 +65,20 @@ self.onmessage=async ({data})=>{
    if(peak<0.0025||Math.sqrt(sum/audio.length)<0.0008){send("result",id,{text:"",warning:"No clear speech detected. Check microphone level."});return;}
    if(peak<0.2){const gain=Math.min(6,0.65/peak);for(let i=0;i<audio.length;i++)audio[i]=Math.max(-1,Math.min(1,audio[i]*gain));}
    send("decoding",id);
-   const options={chunk_length_s:25,stride_length_s:4,return_timestamps:mode==="python"?"word":true,do_sample:false,num_beams:3};
-   let result;
-   try{result=await recognizer(audio,options);}catch(e){if(options.return_timestamps!=="word")throw e;result=await recognizer(audio,{...options,return_timestamps:true});}
-   send("result",id,{text:transcript(result,mode)});
+   const seconds=audio.length/RATE;
+   const options={chunk_length_s:25,stride_length_s:4,return_timestamps:mode==="python"?"word":true,do_sample:false,num_beams:3,max_new_tokens:Math.min(350,Math.max(32,Math.ceil(Math.min(seconds,30)*12)))};
+   let result, output;
+   try{result=await recognizer(audio,options);output=transcript(result,mode);}catch(e){if(options.return_timestamps!=="word")throw e;}
+   if(!output||looping(output,seconds)){
+     result=await recognizer(audio,{...options,return_timestamps:true,num_beams:1,repetition_penalty:1.15});
+     output=transcript(result,mode);
+   }
+   if(looping(output,seconds)){
+     result=await recognizer(audio,{...options,return_timestamps:false,num_beams:1,repetition_penalty:1.2,no_repeat_ngram_size:5});
+     output=String(result.text||"").trim();
+   }
+   if(looping(output,seconds))throw Error("Speech decoder returned repetitive text. Retry with a different model or a shorter recording.");
+   send("result",id,{text:output,seconds});
  }catch(e){send("error",id,{message:String(e?.message||e).slice(0,500)});}
  finally{busy=false;}
 };
