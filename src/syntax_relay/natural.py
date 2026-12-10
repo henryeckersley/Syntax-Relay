@@ -134,7 +134,7 @@ def _render(line,known,values):
     line=re.sub(r"^(for\s+.+?)\s+(?:and|inn)\s+(?=range\b)",r"\1 in ",line,flags=re.I)
     line=re.sub(r"\b[A-Z](?:\s*[-–—]\s*[A-Z]){2,}\b",lambda m:re.sub(r"[^A-Z]","",m[0]),line)
     line=re.sub(r"\b[A-Z](?:\s+[A-Z]){2,}(?=\s+(?:index|subscript|at index)\b)",lambda m:re.sub(r"\s+","",m[0]),line)
-    line=re.sub(r"^((?:async\s+)?def)\s+([A-Za-z_]\w*(?:\s+[A-Za-z_]\w*)+)\s*(?=\(|open parenthesis\b)",lambda m:m[1]+" "+m[2].lower().replace(" ","_")+" ",line,flags=re.I)
+    line=re.sub(r"^((?:async\s+)?def)\s+([A-Za-z_]\w*(?:\s+[A-Za-z_]\w*)+)\s*(?=\(|open parenthesis\b)",lambda m:m[1]+" "+re.sub(r"_+","_","_".join(m[2].lower().split()).replace("_underscore_","_"))+" ",line,flags=re.I)
     line=re.sub(r"\b(?:equals?\s+){2,}","double equals ",line,flags=re.I)
     line=re.sub(r"\b(?:double equals\s+)+equals\b","double equals",line,flags=re.I)
     # A sequence of spoken subscripts attaches to the preceding expression.
