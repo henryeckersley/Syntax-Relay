@@ -166,5 +166,21 @@
   {
     "spoken": "if x is equal to five print x",
     "expected": "if x == 5:\n    print(x)"
+  },
+  {
+    "spoken": "x = 5 -print x",
+    "expected": "x = 5\nprint(x)"
+  },
+  {
+    "spoken": "X = 5 -print X",
+    "expected": "X = 5\nprint(X)"
+  },
+  {
+    "spoken": "x = 5 y = 6",
+    "expected": "x = 5\ny = 6"
+  },
+  {
+    "spoken": "x = 5 - print(x)",
+    "expected": "x = 5 - print(x)"
   }
 ]
