@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 ENV = ROOT / ".venv-relay"
 SUPPORTED = {(3, 11), (3, 12)}
 PROBE = "import json,sys,platform; print(json.dumps([list(sys.version_info[:2]),platform.machine(),sys.executable]))"
-SMOKE = "import numpy, sounddevice, av, ctranslate2, onnxruntime, faster_whisper; from PySide6.QtWidgets import QApplication; from syntax_relay.grammar import transform; assert transform('x equals one','python').text == 'x = 1'"
+SMOKE = "import numpy, av, ctranslate2, onnxruntime, faster_whisper; from PySide6.QtWidgets import QApplication; from syntax_relay.grammar import transform; assert transform('x equals one','python').text == 'x = 1'"
 
 def candidates():
     yield [sys.executable]
@@ -72,12 +72,16 @@ def install(bootstrap=False):
         run([python, "-m", "venv", ENV])
     print("Updating installation tools...", flush=True)
     pip = [binary, "-m", "pip", "--disable-pip-version-check"]
-    run(pip + ["install", "--upgrade", "--only-binary=:all:", "pip>=25", "setuptools>=69", "wheel"])
+    run(pip + ["install", "--upgrade", "--only-binary=:all:", "pip>=25", "setuptools>=77", "wheel"])
     print("Installing desktop dependencies (binary wheels only)...", flush=True)
     run(pip + ["install", "--only-binary=:all:", ".[desktop]"])
     run(pip + ["check"], timeout=60)
     print("Checking installed imports and formatter...", flush=True)
     run([binary, "-c", SMOKE], timeout=60)
+    try:
+        run([binary, "-c", "import sounddevice as sd; print(sd.query_devices())"], timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        print("Microphone backend unavailable. Text formatting and audio-file transcription remain available. Check system audio services and permissions.", file=sys.stderr, flush=True)
     print("Installation checks passed.", flush=True)
     return binary
 
