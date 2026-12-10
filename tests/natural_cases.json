@@ -1,0 +1,94 @@
+[
+  {
+    "spoken": "def square x return x times x",
+    "expected": "def square(x):\n    return x * x"
+  },
+  {
+    "spoken": "define function square open parenthesis x close parenthesis colon new line indent return x times x",
+    "expected": "def square(x):\n    return x * x"
+  },
+  {
+    "spoken": "function square takes x\nreturn x squared",
+    "expected": "def square(x):\n    return x ** 2"
+  },
+  {
+    "spoken": "x equals one enter y equals two",
+    "expected": "x = 1\ny = 2"
+  },
+  {
+    "spoken": "x equals one return y equals two",
+    "expected": "x = 1\ny = 2"
+  },
+  {
+    "spoken": "x equals one slash n y equals two",
+    "expected": "x = 1\ny = 2"
+  },
+  {
+    "spoken": "x equals one n slash y equals two",
+    "expected": "x = 1\ny = 2"
+  },
+  {
+    "spoken": "x equals one backslash n y equals two",
+    "expected": "x = 1\ny = 2"
+  },
+  {
+    "spoken": "x equals one\\n y equals two",
+    "expected": "x = 1\ny = 2"
+  },
+  {
+    "spoken": "x equals one\ny equals two",
+    "expected": "x = 1\ny = 2"
+  },
+  {
+    "spoken": "x equals one y equals two",
+    "expected": "x = 1\ny = 2"
+  },
+  {
+    "spoken": "set total to zero\nincrease total by one",
+    "expected": "total = 0\ntotal += 1"
+  },
+  {
+    "spoken": "if x equals five print x else print zero",
+    "expected": "if x == 5:\n    print(x)\nelse:\n    print(0)"
+  },
+  {
+    "spoken": "for each i in range ten print i",
+    "expected": "for i in range(10):\n    print(i)"
+  },
+  {
+    "spoken": "def greet name\nprint quote hello world quote",
+    "expected": "def greet(name):\n    print(\"hello world\")"
+  },
+  {
+    "spoken": "x equals quote a slash n b quote",
+    "expected": "x = \"a\\nb\""
+  },
+  {
+    "spoken": "x equals three point five",
+    "expected": "x = 3.5"
+  },
+  {
+    "spoken": "x equals twenty three",
+    "expected": "x = 23"
+  },
+  {
+    "spoken": "x equals one plus\ntwo",
+    "expected": "x = 1 + 2"
+  },
+  {
+    "spoken": "def f\nreturn print open parenthesis x close parenthesis",
+    "expected": "def f():\n    return print(x)"
+  },
+  {
+    "spoken": "if x double equals two print x",
+    "expected": "if x == 2:\n    print(x)"
+  },
+  {
+    "spoken": "snake case user name end literal equals string literal Ada Lovelace end literal",
+    "expected": "user_name = \"Ada Lovelace\""
+  },
+  {
+    "spoken": "def f():\n    return 5",
+    "expected": "def f():\n    return 5"
+  }
+]
