@@ -11,7 +11,7 @@ export function natural(source,width=4){
  let text=source.replace(new RegExp(scope.source+"|"+quote.source+"|"+spoken.source,"gi"),v=>{
   if(/^[\"']/.test(v))return stash(v);
   if(new RegExp("^(?:"+scopes+")\\b","i").test(v)){const r=strict(v,"python",width);warnings.push(...r.warnings);return stash(r.text);}
-  let body=v.replace(/^(?:open quote|double quote|single quote|quote|quotation mark)\s*/i,"").replace(/\s*(?:close quote|end quote|unquote|double quote|single quote|quote|quotation mark)$/i,"").replace(/\b(?:back\s*slash\s*n|slash\s*n|n\s*slash)\b|\\n/gi,"\n").replace(/\b(?:back\s*slash\s*t|slash\s*t)\b|\\t/gi,"\t");
+  let body=v.replace(/^(?:open quote|double quote|single quote|quote|quotation mark)\s*/i,"").replace(/\s*(?:close quote|end quote|unquote|double quote|single quote|quote|quotation mark)$/i,"").replace(/[ \t]*\b(?:back\s*slash\s*n|slash\s*n|n\s*slash)\b[ \t]*|\\n/gi,"\n").replace(/[ \t]*\b(?:back\s*slash\s*t|slash\s*t)\b[ \t]*|\\t/gi,"\t");
   return stash(JSON.stringify(body));
  });
  const aliases=[
@@ -28,7 +28,7 @@ export function natural(source,width=4){
   [/\blogical and\b/gi,"and"],[/\blogical or\b/gi,"or"],[/\bfor each\b/gi,"for"],
   [/\b(?:define a function|define function|function named|function called)\b/gi,"def"],
   [/\b(?:otherwise|elsewise)\b/gi,"else"],[/\belse if\b/gi,"elif"],
-  [/\b(?:new paragraph|blank line)\b/gi,"\n\n"],
+  [/\b(?:new paragraph|blank line)\b/gi,"\nRELAYBLANK\n"],
   [/\b(?:new line|newline|line break|next line|press enter|hit enter|carriage return|enter|back\s*slash\s*n|slash\s*n|n\s*slash)\b|\\n/gi,"\n"],
   [/\b(?:reset indent|unindent all)\b/gi,"\nRELAYRESET\n"],
   [/\b(?:end (?:if|for|while|function|class|try|with)|unindent|outdent|dedent)\b/gi,"\nRELAYDEDENT\n"],
@@ -44,7 +44,7 @@ export function natural(source,width=4){
   const parts=[];let start=0;
   for(const m of line.matchAll(/\b(?:async\s+def|def|class|return|print|if|elif|else|for|while|try|except|finally|with|raise|assert|pass|break|continue|import|from|yield|set|let|increase|decrease)\b/gi)){
    if(m.index===start)continue;
-   const left=line.slice(start,m.index).trim(),word=m[0].toLowerCase();
+   let left=line.slice(start,m.index).trim();const word=m[0].toLowerCase();if(header.test(left))left=left.replace(/[,\.]$/,"").trimEnd();
    if(!left||depth(left)>0||!complete(left)||/^(?:return|yield|raise|assert|from|import|for|if|while|with|async)$/i.test(left))continue;
    if(word==="import"&&/^from\b/i.test(left)||word==="from"&&/^(?:raise|yield)\b/i.test(left))continue;
    if(["if","else","for"].includes(word)&&!/(?:colon|:)\s*$/i.test(left)){
@@ -69,7 +69,7 @@ export function natural(source,width=4){
  function render(line){
   line=line.replace(/^(?:set|let)\s+(.+?)\s+(?:to|equal(?:s)?)\s+/i,"$1 equals ").replace(/^(?:increase|increment)\s+(.+?)\s+by\s+/i,"$1 plus equals ").replace(/^(?:decrease|decrement)\s+(.+?)\s+by\s+/i,"$1 minus equals ").replace(/^function\s+/i,"def ");
   const a=line.match(/^([A-Za-z_]\w*(?:\s+[A-Za-z_]\w*){0,4})\s+(?:equals|assign|equal sign|=)\s*(.*)$/i);
-  if(a&&!header.test(line)&&!keyword.has(a[1].toLowerCase().split(" ")[0])){let name=a[1];if(name.includes(" ")){name=name.toLowerCase().replace(/\s+/g,"_");warnings.push("Inferred variable name "+name+".");}known.set(a[1].toLowerCase(),name);line=name+" equals "+names(a[2]);}else line=names(line);
+  if(a&&!header.test(line)&&!keyword.has(a[1].toLowerCase().split(" ")[0])&&!["plus","minus","times","divide","double","not"].includes(a[1].toLowerCase().split(/\s+/).at(-1))){let name=a[1];if(name.includes(" ")){name=name.toLowerCase().replace(/\s+/g,"_");warnings.push("Inferred variable name "+name+".");}known.set(a[1].toLowerCase(),name);line=name+" equals "+names(a[2]);}else line=names(line);
   line=line.replace(/\b(?:is equal to|is exactly)\b/gi,"double equals");
   if(/^(?:if|elif|while|assert)\b/i.test(line))line=line.replace(/(?<!double )(?<!not )(?<!plus )(?<!minus )\b(?:equals|equal to)\b/gi,"double equals");
   const ops={"==":"double equals","!=":"not equals","<=":"less than or equal to",">=":"greater than or equal to","+=":"plus equals","-=":"minus equals","*=":"times equals","/=":"divide equals","//":"floor divide","**":"power",":=":"walrus","->":"arrow"};
@@ -88,11 +88,12 @@ export function natural(source,width=4){
   return code;
  }
  const chunks=[];let pending="";
- for(let raw of text.split(/\r?\n/)){raw=raw.trim();if(!raw){if(!pending&&chunks.length&&chunks.at(-1)!=="")chunks.push("");continue;}if(["RELAYINDENT","RELAYDEDENT","RELAYRESET"].includes(raw)){if(pending){chunks.push(...split(pending));pending="";}chunks.push(raw);continue;}pending=pending?pending+" "+raw:raw;if(complete(pending)){chunks.push(...split(pending));pending="";}}
+ for(let raw of text.split(/\r?\n/)){raw=raw.trim();if(!raw)continue;if(["RELAYINDENT","RELAYDEDENT","RELAYRESET","RELAYBLANK"].includes(raw)){if(pending){chunks.push(...split(pending));pending="";}chunks.push(raw);continue;}pending=pending?pending+" "+raw:raw;if(complete(pending)){chunks.push(...split(pending));pending="";}}
  if(pending)chunks.push(...split(pending));
  const lines=[];let stack=[],level=0,auto=false;
  for(let raw of chunks){
   if(!raw){if(lines.length&&lines.at(-1)!=="")lines.push("");continue;}
+  if(raw==="RELAYBLANK"){if(lines.length&&lines.at(-1)!=="")lines.push("");continue;}
   if(raw==="RELAYRESET"){stack=[];level=0;auto=false;continue;}
   if(raw==="RELAYDEDENT"){stack.pop();level=Math.max(0,level-1);auto=false;continue;}
   if(raw==="RELAYINDENT"){if(!auto){level=Math.min(32,level+1);stack.push(["explicit",level-1]);}auto=false;continue;}
