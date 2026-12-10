@@ -71,6 +71,8 @@ export function natural(source,width=4){
  function render(line){
   line=line.replace(/^(for\s+.+?)\s+(?:and|inn)\s+(?=range\b)/i,"$1 in ")
    .replace(/\b[A-Z](?:\s*[-–—]\s*[A-Z]){2,}\b/g,v=>v.replace(/[^A-Z]/g,""))
+   .replace(/\b[A-Z](?:\s+[A-Z]){2,}(?=\s+(?:index|subscript|at index)\b)/g,v=>v.replace(/\s+/g,""))
+   .replace(/^((?:async\s+)?def)\s+([A-Za-z_]\w*(?:\s+[A-Za-z_]\w*)+)\s*(?=\(|open parenthesis\b)/i,(_,d,n)=>d+" "+n.toLowerCase().replace(/\s+/g,"_")+" ")
    .replace(/\b(?:equals?\s+){2,}/gi,"double equals ")
    .replace(/\b(?:double equals\s+)+equals\b/gi,"double equals")
    .replace(/\b(?:at index|index|subscript)\s+([A-Za-z_]\w*|\d+)\b/gi,"open bracket $1 close bracket");
