@@ -99,13 +99,13 @@ def _split(line):
         if re.fullmatch(r"(?:return|yield|raise|assert|from|import|for|if|while|with|async)",left,re.I): continue
         if word=="import" and re.match(r"^from\b",left,re.I): continue
         if word=="from" and re.match(r"^(?:raise|yield)\b",left,re.I): continue
-        if word in {"if","else","for"} and not re.search(r"(?:colon|:)\s*$",left,re.I):
+        if word in {"if","else","for"} and not re.search(r"(?:colon|:)\s*$",left,re.I) and not (word=="for" and HEADER.match(left) and re.match(r"^(?:async\s+)?(?:def|for|while)\b",left,re.I)):
             if word=="if" and re.search(r"\b(?:equals|=|return|yield)\b",left,re.I): continue
             if word=="else" and re.search(r"\bif\b",left,re.I) and not HEADER.match(left): continue
             if word=="for" and re.search(r"\b(?:equals|=|return)\b",left,re.I): continue
         if word in {"return","print","pass","break","continue","raise","assert","yield"} and re.search(r"\b(?:def|class|if|elif|else|for|while|try|except|finally|with)\b",left,re.I):
             parts.append(left);start=m.start()
-        elif word in {"def","class","elif","else","except","finally","return","print","set","let","increase","decrease"} or re.search(r"(?:colon|:)\s*$",left,re.I):
+        elif word in {"def","class","elif","else","except","finally","return","print","set","let","increase","decrease"} or re.search(r"(?:colon|:)\s*$",left,re.I) or (word=="for" and re.match(r"^(?:async\s+)?(?:def|for|while)\b",left,re.I)):
             parts.append(left);start=m.start()
     tail=line[start:].strip()
     if tail: parts.append(tail)
@@ -130,6 +130,21 @@ def _names(expr,known):
 
 def _render(line,known,values):
     warnings=[]
+    # Recover common speech substitutions only in grammatical contexts.
+    line=re.sub(r"^(for\s+.+?)\s+(?:and|inn)\s+(?=range\b)",r"\1 in ",line,flags=re.I)
+    line=re.sub(r"\b[A-Z](?:\s*[-–—]\s*[A-Z]){2,}\b",lambda m:re.sub(r"[^A-Z]","",m[0]),line)
+    line=re.sub(r"\b(?:equals?\s+){2,}","double equals ",line,flags=re.I)
+    line=re.sub(r"\b(?:double equals\s+)+equals\b","double equals",line,flags=re.I)
+    # A sequence of spoken subscripts attaches to the preceding expression.
+    line=re.sub(r"\b(?:index|subscript|at index)\s+([A-Za-z_]\w*|\d+)\b",r"open bracket \1 close bracket",line,flags=re.I)
+    if re.match(r"^return\b",line,re.I) and re.search(r"(?:comma|,)\s*(?:colon|:)[.!?]?$",line,re.I):
+        line=re.sub(r"\s*(?:colon|:)[.!?]?$","",line,flags=re.I)
+        warnings.append("Return tuple may be incomplete: the transcript ends after a comma.")
+    sig=re.match(r"^((?:async\s+)?def)\s+(.+?)\s+(?:of|takes|with parameters)\s+(.+)$",line,re.I)
+    if sig and re.fullmatch(r"[A-Za-z_]\w*(?:\s+[A-Za-z_]\w*)*",sig[2]):
+        name="_".join(sig[2].lower().split())
+        line=sig[1]+" "+name+" open parenthesis "+sig[3].rstrip(":").removesuffix(" colon")+" close parenthesis colon"
+        warnings.append("Inferred function name "+name+".")
     # Already-written punctuation, multi-character operators and strings stay intact.
     line=re.sub(r"^(?:set|let)\s+(.+?)\s+(?:equals\s+to|equals|to)\s+","\\1 equals ",line,flags=re.I)
     line=re.sub(r"^((?:return\s+)?(?:print|len|int|float|str|list|tuple|set|sum|max|min|abs|input|range))\b",lambda m:m[0].lower(),line,flags=re.I)
@@ -254,4 +269,5 @@ def format_natural(source,*,indent_width=4):
     output="\n".join(lines).rstrip()
     error=check_python(output)
     if error and output:warnings.append("Review Python syntax: "+error)
+    if re.search(r"^\s*return\b",output,re.M) and not re.search(r"^\s*(?:async\s+)?def\b",output,re.M):warnings.append("Return appears without a function header. Check whether the recording omitted earlier speech.")
     return Result(output,tuple(dict.fromkeys(warnings)))
