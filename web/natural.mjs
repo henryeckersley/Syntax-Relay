@@ -45,7 +45,8 @@ export function natural(source,width=4){
   const parts=[];let start=0;
   for(const m of line.matchAll(/\b(?:async\s+def|def|class|return|print|if|elif|else|for|while|try|except|finally|with|raise|assert|pass|break|continue|import|from|yield|set|let|increase|decrease)\b/gi)){
    if(m.index===start)continue;
-   let left=line.slice(start,m.index).trim();const word=m[0].toLowerCase();if(header.test(left))left=left.replace(/[,\.]$/,"").trimEnd().replace(/\s+then$/i,"");else if(left.endsWith("."))left=left.slice(0,-1).trimEnd();
+   let left=line.slice(start,m.index).trim();const word=m[0].toLowerCase();const right=line.slice(m.index);if(header.test(left))left=left.replace(/[,\.]$/,"").trimEnd().replace(/\s+then$/i,"");else if(left.endsWith("."))left=left.slice(0,-1).trimEnd();
+   if(word==="print"&&/(?:=|\bequals\b)/i.test(left)&&/\d\s*[-–—]\s*$/.test(left)&&!/^print\s*\(/i.test(right)){parts.push(left.replace(/\s*[-–—]\s*$/,""));start=m.index;warnings.push("Interpreted a dash before a bare print statement as a line boundary.");continue;}
    if(!left||depth(left)>0||!complete(left)||/^(?:return|yield|raise|assert|from|import|for|if|while|with|async)$/i.test(left))continue;
    if(word==="import"&&/^from\b/i.test(left)||word==="from"&&/^(?:raise|yield)\b/i.test(left))continue;
    if(["if","else","for"].includes(word)&&!/(?:colon|:)\s*$/i.test(left)){
@@ -59,7 +60,7 @@ export function natural(source,width=4){
   const result=[];
   for(const p of parts){
    if(header.test(p)||/^(?:return|yield|assert|raise|print)\b/i.test(p)){result.push(p);continue;}
-   const marks=[...p.matchAll(/\b([A-Za-z_]\w*)\s+(?:equals|equal sign|assign)\b/gi)];let offset=0;
+   const marks=[...p.matchAll(/\b([A-Za-z_]\w*)\s*(?:(?:equals|equal sign|assign)\b|(?<![!<>=+*/-])=(?!=))/gi)];let offset=0;
    for(const mark of marks.slice(1)){if(["double","not","plus","minus","times","divide","is"].includes(mark[1].toLowerCase()))continue;const before=p.slice(offset,mark.index).trim().replace(/\.$/,"").trimEnd();if(depth(before)===0&&complete(before)){result.push(before);offset=mark.index;}}
    result.push(p.slice(offset).trim());
   }return result;
