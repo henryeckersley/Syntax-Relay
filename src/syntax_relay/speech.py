@@ -33,12 +33,24 @@ def installed(name: str) -> bool:
     except OSError: return False
 
 
-def install_model(name: str) -> Path:
+def install_model(name: str, progress=None) -> Path:
     os.environ['HF_HUB_DISABLE_TELEMETRY']='1'
     from huggingface_hub import snapshot_download
     root=model_path(name)
     root.mkdir(parents=True,exist_ok=True)
-    snapshot_download(repo_id=MODELS[name],revision=REVISIONS[name],local_dir=str(root),allow_patterns=list(MODEL_FILES)+['preprocessor_config.json'],token=False,endpoint='https://huggingface.co')
+    extra={}
+    if progress is not None:
+        from tqdm.auto import tqdm
+        class FileProgress(tqdm):
+            def __init__(self,*args,**kwargs):
+                super().__init__(*args,**kwargs)
+                self.report()
+            def report(self):
+                progress(int(self.n or 0),int(self.total or 0))
+            def update(self,n=1):
+                result=super().update(n);self.report();return result
+        extra["tqdm_class"]=FileProgress
+    snapshot_download(repo_id=MODELS[name],revision=REVISIONS[name],local_dir=str(root),allow_patterns=list(MODEL_FILES)+['preprocessor_config.json'],token=False,endpoint='https://huggingface.co',**extra)
     if not installed(name): raise RuntimeError('Model files are incomplete. Retry installation.')
     return root
 

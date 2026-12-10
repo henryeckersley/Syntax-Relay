@@ -13,6 +13,8 @@ class Settings:
     indent: int=4
     global_hotkey: bool=False
     auto_paste: bool=False
+    copy_after: bool=False
+    hotkey_behavior: str='hold'
 
     @classmethod
     def load(cls,path):
@@ -25,7 +27,9 @@ class Settings:
                    model=data.get('model') if isinstance(data.get('model'),str) and data['model'] in MODELS else 'small.en',
                    vocabulary=data.get('vocabulary','')[:500] if isinstance(data.get('vocabulary'),str) else '',
                    indent=data.get('indent') if type(data.get('indent')) is int and 1<=data['indent']<=8 else 4,
-                   global_hotkey=data.get('global_hotkey') is True, auto_paste=False)
+                   global_hotkey=data.get('global_hotkey') is True, auto_paste=False,
+                   copy_after=data.get('copy_after') is True,
+                   hotkey_behavior=data.get('hotkey_behavior') if data.get('hotkey_behavior') in ('hold','toggle') else 'hold')
 
     def save(self,path):
         path.parent.mkdir(parents=True,exist_ok=True)

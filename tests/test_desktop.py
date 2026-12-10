@@ -15,6 +15,11 @@ def test_workspace(monkeypatch,tmp_path):
     win=desktop.Window()
     try:
         assert not win.hotkey.isChecked() and not win.auto.isChecked() and not win.auto_copy.isChecked()
+        assert win.settings.hotkey_behavior=='hold'
+        win.hotkey_behavior.setCurrentIndex(win.hotkey_behavior.findData('toggle'))
+        assert win.settings.hotkey_behavior=='toggle'
+        win.show_settings(); assert win.preferences.isVisible(); win.preferences.close()
+        win.hud.display('Listening'); assert win.hud.isVisible(); win.hud.hide()
         assert win.record.isEnabled() and win.record.text()=='Set up voice'
         win.raw.setPlainText('def square x, return x times x')
         assert win.reformat().text=='def square(x):\n    return x * x'
