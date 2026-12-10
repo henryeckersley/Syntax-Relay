@@ -4,7 +4,7 @@ import {Capture,decodeFile} from "./audio.mjs";
 const $=id=>document.getElementById(id);
 const raw=$("raw"),out=$("output"),mode=$("mode"),engine=$("engine"),model=$("model"),mic=$("mic"),record=$("record"),stop=$("stop"),cancel=$("cancel"),status=$("status"),detail=$("detail"),warnings=$("warnings");
 const Speech=window.SpeechRecognition||window.webkitSpeechRecognition;
-let state="idle",serial=0,capture=null,worker=null,loaded=null,native=null,timer=null,startAt=0,original="",dirty=false,previewTimer=null,provisional=false;
+let state="idle",serial=0,capture=null,worker=null,loaded=null,native=null,timer=null,startAt=0,original="",dirty=false,previewTimer=null,abortJob=null;
 const text=(node,value)=>node.textContent=value;
 const append=(before,after)=>[before.trimEnd(),after.trim()].filter(Boolean).join(mode.value==="text"?" ":"\n");
 function message(a,b=""){text(status,a);text(detail,b);}
@@ -15,7 +15,7 @@ function setState(next){
  for(const node of [mode,engine,model,mic,$("fileButton"),$("devices"),$("prepare"),$("example"),$("clear"),$("format")])node.disabled=busy;
  raw.readOnly=busy;out.readOnly=busy;
  text($("recordText"),next==="recording"?"Listening…":next==="processing"?"Working…":"Start dictation");
- if(next==="idle"){clearInterval(timer);timer=null;$("level").style.width="0%";}
+ if(next==="idle"){clearInterval(timer);timer=null;$("level").style.width="0%";settingsChanged();}
 }
 function showWarnings(list){warnings.hidden=!list.length;text(warnings,list.join("\n"));}
 function formatNow(force=false,additional=[]){
@@ -35,11 +35,12 @@ function workerInstance(){
  if(worker)return worker;
  worker=new Worker(new URL("./whisper.worker.mjs",import.meta.url),{type:"module"});return worker;
 }
-function killWorker(){if(worker)worker.terminate();worker=null;loaded=null;}
+function killWorker(){if(abortJob){const abort=abortJob;abortJob=null;abort();}if(worker)worker.terminate();worker=null;loaded=null;}
 function job(kind,id,audio){
  return new Promise((resolve,reject)=>{
   const w=workerInstance();
-  const cleanup=()=>{w.removeEventListener("message",receive);w.removeEventListener("error",error);clearTimeout(timeout);};
+  const cleanup=()=>{w.removeEventListener("message",receive);w.removeEventListener("error",error);clearTimeout(timeout);if(abortJob===abort)abortJob=null;};
+  const abort=()=>{cleanup();reject(Error("Cancelled"));};
   const error=e=>{cleanup();reject(Error(e.message||"Local speech runtime failed to load."));killWorker();};
   const receive=e=>{const data=e.data;if(data.id!==id)return;
    if(data.kind==="progress"){const p=data.progress?Math.round(data.progress)+"%":"";message("Preparing local speech",data.phase==="progress"?"Downloading model "+p+" · "+data.file:"Loading model files…");}
@@ -48,8 +49,8 @@ function job(kind,id,audio){
    else if(data.kind==="error"){cleanup();reject(Error(data.message));}
   };
   const timeout=setTimeout(()=>{cleanup();killWorker();reject(Error("Local speech timed out. Try the balanced model or a shorter clip."));},12*60*1000);
-  w.addEventListener("message",receive);w.addEventListener("error",error);
-  w.postMessage({id,kind,model:model.value,mode:mode.value,audio},audio?[audio.buffer]:[]);
+  abortJob=abort;w.addEventListener("message",receive);w.addEventListener("error",error);
+  try{w.postMessage({id,kind,model:model.value,mode:mode.value,audio},audio?[audio.buffer]:[]);}catch(e){cleanup();reject(e);}
  });
 }
 function allowModel(){return loaded===model.value||confirm("Relay runs Whisper locally. The first use downloads model files (roughly 80–250+ MB depending on your choice) and may take a while. Your recording is not sent to Relay or a speech server. Continue?");}
@@ -67,7 +68,7 @@ async function runLocal(audio,id){
 }
 async function start(){
  if(state!=="idle")return;
- const id=++serial;original=raw.value;provisional=false;showWarnings([]);
+ const id=++serial;original=raw.value;showWarnings([]);
  if(engine.value!=="whisper"){await startNative(id);return;}
  if(!allowModel())return;
  setState("starting");message("Opening microphone","Allow microphone access to start.");
