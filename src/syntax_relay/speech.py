@@ -104,13 +104,27 @@ class Recorder:
         return data,self._overflow
 
 
+def select_compute_type(supported):
+    """Prefer efficient CPU quantization, then supported floating-point modes."""
+    for kind in ("int8", "int8_float32", "float32", "auto"):
+        if kind in supported:
+            return kind
+    return "auto"
+
+
 class Recognizer:
     def __init__(self): self._model=None; self._name=None
     def load(self,name):
         if self._name==name and self._model is not None: return
         if not installed(name): raise RuntimeError(f'Model {name} is not installed. Use Install model first.')
         from faster_whisper import WhisperModel
-        self._model=WhisperModel(str(model_path(name)),device='cpu',compute_type='int8',local_files_only=True,cpu_threads=max(1,min(8,os.cpu_count() or 2)))
+        from ctranslate2 import get_supported_compute_types
+        compute_type=select_compute_type(get_supported_compute_types('cpu'))
+        # Avoid monopolizing a small device; leave a core available to the desktop.
+        try: available=len(os.sched_getaffinity(0))
+        except (AttributeError,OSError): available=os.cpu_count() or 2
+        threads=max(1,min(8,available-1))
+        self._model=WhisperModel(str(model_path(name)),device='cpu',compute_type=compute_type,local_files_only=True,cpu_threads=threads)
         self._name=name
     def transcribe(self,audio,name='base.en',mode='text',vocabulary=''):
         import numpy as np
