@@ -12,3 +12,6 @@ dist/
 *.m4a
 .env
 models/
+
+.venv-relay/
+.venv312/
