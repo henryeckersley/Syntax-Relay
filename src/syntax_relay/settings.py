@@ -8,7 +8,7 @@ from .speech import MODELS
 @dataclass
 class Settings:
     mode: str='python'
-    model: str='base.en'
+    model: str='small.en'
     vocabulary: str=''
     indent: int=4
     global_hotkey: bool=False
@@ -21,8 +21,8 @@ class Settings:
             data=json.loads(path.read_text(encoding='utf-8'))
             if not isinstance(data,dict): return cls()
         except (OSError,ValueError): return cls()
-        return cls(mode=data.get('mode') if data.get('mode') in ('python','generic','text') else 'python',
-                   model=data.get('model') if isinstance(data.get('model'),str) and data['model'] in MODELS else 'base.en',
+        return cls(mode=data.get('mode') if data.get('mode') in ('python','python-strict','generic','text') else 'python',
+                   model=data.get('model') if isinstance(data.get('model'),str) and data['model'] in MODELS else 'small.en',
                    vocabulary=data.get('vocabulary','')[:500] if isinstance(data.get('vocabulary'),str) else '',
                    indent=data.get('indent') if type(data.get('indent')) is int and 1<=data['indent']<=8 else 4,
                    global_hotkey=data.get('global_hotkey') is True, auto_paste=False)
