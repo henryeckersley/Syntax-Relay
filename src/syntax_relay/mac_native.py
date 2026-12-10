@@ -120,7 +120,7 @@ class Relay(NSObject):
         self.events=queue.Queue();self.pool=ThreadPoolExecutor(max_workers=1)
         self.recorder=Recorder();self.recognizer=Recognizer();self.listener=None
         self.generation=0;self.closing=False;self.started=0.;self.hot=False;self.retry=None;self.origin=None;self.insertion_target=None;self.pending_model=None
-        self.preferences=None;self.writing=False;self.edit_snapshot=None;self.device=None;self.pending_raw=None
+        self.preferences=None;self.simple_preferences=None;self.writing=False;self.edit_snapshot=None;self.device=None;self.pending_raw=None
         self.make_window();self.make_hud();self.make_menu()
         self.timer=NSTimer.scheduledTimerWithTimeInterval_target_selector_userInfo_repeats_(.05,self,"tick:",None,True)
         self.refresh()
@@ -142,7 +142,7 @@ class Relay(NSObject):
         mark.setImage_(brand_image());mark.setImageScaling_(A.NSImageScaleProportionallyUpOrDown);put(root,mark,24,380,38,38)
         put(root,label("Relay",23,A.NSFontWeightSemibold),73,392,200,27)
         put(root,label("VOICE CODING  /  LOCAL",10,A.NSFontWeightMedium,True),74,375,260,17)
-        put(root,button("Settings",self,"settingsAction:"),530,384,106,33)
+        put(root,button("Settings",self,"simpleSettingsAction:"),530,384,106,33)
 
         status_surface=put(root,Surface.alloc().initWithFrame_(rect(0,0,1,1)),24,306,612,56)
         self.workspace_wave=put(status_surface,Wave.alloc().initWithFrame_(rect(0,0,46,32)),14,12,46,32)
@@ -216,12 +216,12 @@ class Relay(NSObject):
         image=A.NSImage.imageWithSystemSymbolName_accessibilityDescription_("waveform","Relay")
         image.setTemplate_(True);self.item.button().setImage_(image)
         menu=A.NSMenu.alloc().initWithTitle_("Relay")
-        for title,sel in [("Open Relay","showAction:"),("Start / stop dictation","recordAction:"),("Cancel","cancelAction:"),("Retry recording","retryAction:"),("Improve voice recognition…","upgradeVoiceAction:"),("Improve code understanding…","upgradeAIAction:"),("Copy latest code","copyAction:"),("Open audio file…","audioAction:"),("Settings…","settingsAction:"),("Quit Relay","quitAction:")]:
+        for title,sel in [("Open Relay","showAction:"),("Start / stop dictation","recordAction:"),("Cancel","cancelAction:"),("Retry recording","retryAction:"),("Improve voice recognition…","upgradeVoiceAction:"),("Improve code understanding…","upgradeAIAction:"),("Copy latest code","copyAction:"),("Open audio file…","audioAction:"),("Settings…","simpleSettingsAction:"),("Advanced settings…","settingsAction:"),("Quit Relay","quitAction:")]:
             m=menu.addItemWithTitle_action_keyEquivalent_(title,sel,"");m.setTarget_(self)
         self.item.setMenu_(menu)
         main=A.NSMenu.alloc().initWithTitle_("Main");app=A.NSMenuItem.alloc().init();main.addItem_(app)
         am=A.NSMenu.alloc().initWithTitle_("Relay")
-        for title,sel,key in [("Settings…","settingsAction:",","),("Open audio file…","audioAction:","o"),("Quit Relay","quitAction:","q")]:
+        for title,sel,key in [("Settings…","simpleSettingsAction:",","),("Open audio file…","audioAction:","o"),("Quit Relay","quitAction:","q")]:
             m=am.addItemWithTitle_action_keyEquivalent_(title,sel,key);m.setTarget_(self)
         app.setSubmenu_(am)
         edit=A.NSMenuItem.alloc().init();main.addItem_(edit);em=A.NSMenu.alloc().initWithTitle_("Edit")
@@ -232,6 +232,7 @@ class Relay(NSObject):
     @objc.python_method
     def say(self,message):
         self.status.setStringValue_(message);self.status.setToolTip_(message)
+        if getattr(self,"simple_preferences",None):self.simple_status.setStringValue_(message);self.simple_status.setToolTip_(message)
     @objc.python_method
     def refresh(self):
         idle=self.state=="idle"
@@ -243,6 +244,9 @@ class Relay(NSObject):
         if self.state in ("loading","processing","installing","installing-ai"):self.progress.startAnimation_(None)
         else:self.progress.stopAnimation_(None)
         if idle:self.say("Ready to dictate" if installed(self.settings.model) else "First use: download a private voice model.")
+        if getattr(self,"simple_preferences",None):
+            self.simple_voice.setEnabled_(idle);self.simple_done.setEnabled_(idle);self.simple_shortcut.setEnabled_(idle);self.simple_finish.setEnabled_(idle)
+            self.simple_voice.setTitle_("Voice ready" if installed(self.settings.model) else "Set up voice")
     @objc.python_method
     def save(self):
         try:self.settings.save(self.path)
@@ -279,7 +283,7 @@ class Relay(NSObject):
     @objc.python_method
     def start(self,hot=False):
         if self.state!="idle":return
-        if self.preferences and self.preferences.isVisible():return
+        if (self.preferences and self.preferences.isVisible()) or (getattr(self,"simple_preferences",None) and self.simple_preferences.isVisible()):return
         if not installed(self.settings.model):
             if hot:self.showAction_(None);self.say("Set up voice before using the shortcut.")
             else:self.setup_voice()
@@ -440,6 +444,45 @@ class Relay(NSObject):
         self.submit("processing",task);self.say("Transcribing local audio file…")
     def permissionAction_(self,sender):
         A.NSWorkspace.sharedWorkspace().openURL_(NSURL.URLWithString_("x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent"))
+    def simpleSettingsAction_(self,sender):
+        if self.state!="idle":self.say("Finish the current operation first.");return
+        if self.simple_preferences is None:
+            self.simple_preferences=A.NSWindow.alloc().initWithContentRect_styleMask_backing_defer_(rect(0,0,430,328),A.NSWindowStyleMaskTitled|A.NSWindowStyleMaskClosable,A.NSBackingStoreBuffered,False)
+            self.simple_preferences.setTitle_("Relay");self.simple_preferences.setReleasedWhenClosed_(False);self.simple_preferences.center()
+            root=A.NSVisualEffectView.alloc().initWithFrame_(rect(0,0,430,328));root.setMaterial_(A.NSVisualEffectMaterialWindowBackground);root.setBlendingMode_(A.NSVisualEffectBlendingModeBehindWindow);root.setState_(A.NSVisualEffectStateActive);self.simple_preferences.setContentView_(root)
+            put(root,label("Make Relay yours.",23,A.NSFontWeightSemibold),22,278,386,33)
+            put(root,label("A shortcut, a voice, and nothing in your way.",12,secondary=True),23,255,386,19)
+            card=put(root,Surface.alloc().initWithFrame_(rect(0,0,1,1)),22,95,386,149)
+            put(card,label("Shortcut",13,A.NSFontWeightMedium),14,108,123,23)
+            self.simple_shortcut=put(card,A.NSPopUpButton.alloc().initWithFrame_pullsDown_(rect(0,0,1,1),False),148,105,224,29)
+            self.simple_shortcut.addItemsWithTitles_([shortcut_label(x,True) for x in SHORTCUTS])
+            put(card,label("After speaking",13,A.NSFontWeightMedium),14,64,132,23)
+            self.simple_finish=put(card,A.NSPopUpButton.alloc().initWithFrame_pullsDown_(rect(0,0,1,1),False),148,61,224,29)
+            self.simple_finish.addItemsWithTitles_(["Copy to clipboard","Insert when supported","Review first"])
+            self.simple_voice=put(card,button("Set up voice",self,"simpleVoiceAction:"),14,13,358,35)
+            self.simple_status=put(root,label("",11,secondary=True),23,67,384,20)
+            self.simple_done=put(root,button("Enable Relay",self,"simpleDoneAction:",primary=True),22,18,246,38)
+            put(root,button("Advanced",self,"simpleAdvancedAction:"),276,18,132,38)
+        self.simple_shortcut.selectItemAtIndex_(SHORTCUTS.index(self.settings.shortcut))
+        self.simple_finish.selectItemAtIndex_(1 if self.settings.insert_after else 0 if self.settings.copy_after or not self.settings.global_hotkey else 2)
+        self.refresh();self.simple_preferences.makeKeyAndOrderFront_(None);app=A.NSApplication.sharedApplication();app.setActivationPolicy_(A.NSApplicationActivationPolicyRegular);app.activateIgnoringOtherApps_(True)
+    def simpleVoiceAction_(self,sender):
+        if self.state=="idle" and not installed(self.settings.model):self.setup_voice()
+    def simpleAdvancedAction_(self,sender):
+        if self.state=="idle":self.simple_preferences.orderOut_(None);self.settingsAction_(None)
+    def simpleDoneAction_(self,sender):
+        if self.state!="idle":return
+        if not installed(self.settings.model):self.setup_voice();return
+        previous=self.settings.shortcut;self.settings.shortcut=SHORTCUTS[self.simple_shortcut.indexOfSelectedItem()]
+        choice=self.simple_finish.indexOfSelectedItem()
+        self.settings.copy_after=choice in (0,1);self.settings.insert_after=choice==1
+        if self.settings.insert_after and not permission(prompt=True):self.settings.insert_after=False
+        self.save()
+        if previous!=self.settings.shortcut or not self.settings.global_hotkey:
+            if not self.enable_shortcut(True):return
+        self.simple_preferences.orderOut_(None);self.window.orderOut_(None)
+        A.NSApplication.sharedApplication().setActivationPolicy_(A.NSApplicationActivationPolicyAccessory)
+        self.show_hud("Relay ready · "+shortcut_label(self.settings.shortcut,True),2.5)
     def settingsAction_(self,sender):
         if self.state!="idle":self.say("Finish the current operation before changing settings.");return
         if self.preferences is None:
@@ -500,6 +543,7 @@ class Relay(NSObject):
         self.closing=True
         if self.timer:self.timer.invalidate()
         if self.preferences:self.preferences.orderOut_(None)
+        if getattr(self,"simple_preferences",None):self.simple_preferences.orderOut_(None)
         if self.listener:self.listener.stop()
         if self.state=="recording":
             try:self.recorder.stop(discard=True)
@@ -521,6 +565,6 @@ def run():
     if installed(relay.settings.model) and relay.settings.global_hotkey:
         app.setActivationPolicy_(A.NSApplicationActivationPolicyAccessory)
         relay.show_hud("Relay ready · "+shortcut_label(relay.settings.shortcut,True),2.5)
-    else:relay.showAction_(None)
+    else:relay.simpleSettingsAction_(None)
     try:app.run();return 0
     finally:lock.close()

@@ -46,20 +46,33 @@ def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--model",default="small.en")
     parser.add_argument("--output",default="voice-quality.json")
+    parser.add_argument("--expanded",action="store_true",help="Also test user-requested comments, lists, arithmetic and branches")
     args=parser.parse_args()
     install_model(args.model)
     rec=Recognizer()
     rec.load(args.model)
+    samples=list(SAMPLES)
+    if args.expanded:
+        samples.extend([
+            ("assignments",["x equals five","y equals ten","print x plus y"],"x = 5\ny = 10\nprint(x + y)"),
+            ("increment",["set total to zero","increase total by five","print total"],"total = 0\ntotal += 5\nprint(total)"),
+            ("area",["def calculate area open parenthesis length comma width close parenthesis","return length times width"],"def calculate_area(length, width):\n    return length * width"),
+            ("condition",["if score is greater than or equal to ninety colon","print quote A unquote","otherwise colon","print quote B unquote"],'if score >= 90:\n    print("A")\nelse:\n    print("B")'),
+            ("list",["numbers equals open bracket one comma two comma three close bracket","print numbers index zero"],"numbers = [1, 2, 3]\nprint(numbers[0])"),
+            ("string",["message equals quote hello backslash n world unquote"],'message = "hello\\nworld"'),
+            ("comment",["x equals five hashtag keep the original value"],"x = 5 # keep the original value"),
+        ])
     reports=[]
     with tempfile.TemporaryDirectory() as tmp:
         directory=Path(tmp)
-        for label,phrases,expected in SAMPLES:
+        for label,phrases,expected in samples:
             for voice,speed,paused in [("en-us",140,False),("en-gb",155,True)]:
                 audio=synthesize(directory,phrases,voice,speed,paused)
                 start=time.monotonic()
                 raw=rec.transcribe(audio,args.model,"python")
                 result=interpret(raw,speech=True)
                 ok=equivalent(result.text,expected)
+                if label=='comment':ok=ok and '# keep the original value' in result.text.lower()
                 entry={"case":label,"voice":voice,"pauses":paused,"audio_seconds":round(len(audio)/RATE,2),"inference_seconds":round(time.monotonic()-start,2),"raw":raw,"code":result.text,"expected":expected,"warnings":list(result.warnings),"exact_ast":ok}
                 reports.append(entry)
                 print(json.dumps(entry,ensure_ascii=False),flush=True)

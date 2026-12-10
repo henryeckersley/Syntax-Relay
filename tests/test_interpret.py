@@ -41,3 +41,13 @@ def test_second_engine_disagreement_requires_review():
     raw,notes=choose_transcript("x equals five print x","x equals six print x")
     assert raw=="x equals five print x"
     assert notes
+
+
+def test_title_cased_loop_is_not_an_undefined_name():
+    raw="F Find Underscore Letter Open Parenthesis Letter Close Parenthesis Colon\n4 Row In Range 5 Colon\nFor column in range 5 colon If CIPHER index row index column equals equals letter colon\nReturn row comma column"
+    assert interpret(raw,speech=True).text=="def find_letter(letter):\n    for row in range(5):\n        for column in range(5):\n            if CIPHER[row][column] == letter:\n                return row, column"
+
+def test_explicit_inline_comment():
+    result=interpret("x equals five hashtag keep the original value",speech=True)
+    assert check_python_module(result.text) is None
+    assert "# keep the original value" in result.text.lower()

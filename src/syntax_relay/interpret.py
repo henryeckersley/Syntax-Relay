@@ -58,6 +58,9 @@ def _speech_case(source):
     # A recognizer sometimes title-cases an entire sentence. Recover the
     # ordinary case for that run, rather than lowercasing arbitrary names.
     protected=re.sub(r"\b(?:[A-Z][a-z]+\s+){3,}[A-Z][a-z]+\b",lambda m:m[0].lower(),protected)
+    # Recognizers can title-case a loop phrase after a numeric homophone.
+    # Restrict the case repair to the unmistakable spoken 'In Range' pattern.
+    protected=re.sub(r"(?m)^(\s*)(4|Four|For)\s+([A-Z][a-z]+)\s+In\s+Range\b",lambda m:m[1]+m[2].lower()+" "+m[3].lower()+" in range",protected)
     spelled={}
     def hold(m):
         key=f"RelaySpelled{len(spelled)}Z";spelled[key]=m[0];return key

@@ -1,0 +1,37 @@
+name: Expanded voice acceptance
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'qa/voice_quality.py'
+      - 'src/syntax_relay/interpret.py'
+      - '.github/workflows/expanded-voice.yml'
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    strategy:
+      fail-fast: false
+      matrix:
+        model: [parakeet, turbo]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y espeak-ng
+          python -m pip install --only-binary=:all: '.[speech]'
+      - name: Run exact Python and comment tests
+        run: |
+          python qa/voice_quality.py --model ${{ matrix.model }} --expanded --output quality.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: expanded-${{ matrix.model }}
+          path: quality.json
+          if-no-files-found: warn

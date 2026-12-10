@@ -30,6 +30,8 @@ def main():
                 app.setAppearance_(look);r.window.setAppearance_(look)
                 r.highlight_code()
                 capture(r.window.contentView(),dest/f"workspace-{name}.png")
+                r.simpleSettingsAction_(None);r.simple_preferences.setAppearance_(look)
+                capture(r.simple_preferences.contentView(),dest/f"setup-{name}.png");r.simple_preferences.orderOut_(None)
                 r.settingsAction_(None);r.preferences.setAppearance_(look)
                 capture(r.preferences.contentView(),dest/f"settings-{name}.png")
                 r.preferences.orderOut_(None)

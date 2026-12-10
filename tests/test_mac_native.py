@@ -17,6 +17,8 @@ def test_native_workspace(tmp_path,monkeypatch):
         relay.sourceAction_(None);assert relay.raw_view
         relay.sourceAction_(None);assert not relay.raw_view
         assert str(relay.editor.string())=="def square(x):\n    return x * x"
+        relay.simpleSettingsAction_(None);assert relay.simple_preferences is not None
+        relay.simple_preferences.orderOut_(None)
         relay.settingsAction_(None);assert relay.preferences is not None
         relay.chord.selectItemAtIndex_(1);relay.saveAction_(None)
         assert relay.settings.shortcut=='ctrl-shift-space'
