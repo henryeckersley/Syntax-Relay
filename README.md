@@ -126,3 +126,7 @@ CI runs core tests on Python 3.11 and 3.12 on x64 and ARM runners, including Win
 ## Credits and license
 
 MIT-licensed original project code. The speech backend uses [faster-whisper](https://github.com/SYSTRAN/faster-whisper), [CTranslate2](https://github.com/OpenNMT/CTranslate2), Whisper model weights, PortAudio, and the libraries listed in `pyproject.toml`. Qt for Python is available under its applicable LGPL/GPL/commercial licenses. Dependencies retain their own licenses. Source installation does not redistribute their binaries or model weights. [Handy](https://github.com/cjpais/Handy) and the [Talon community voice coding](https://talon.wiki/Voice%20Coding/voice-coding-overview/) documentation informed the interaction design; this is an independent implementation, not a fork or affiliated product.
+
+## Guided real-world testing
+
+[Voice and interaction test sheet](docs/VOICE-TESTS.md): spoken Python examples, shortcut and focus tests, download and recovery checks, and a privacy-conscious feedback template. Test targets are not guaranteed recognition results.

@@ -126,8 +126,8 @@ class Window(QMainWindow):
         idle=self.state=='idle'; recording=self.state=='recording'
         for w in (self.mode,self.model,self.install,self.file,self.format,self.clear,self.indent,self.vocab,self.device,self.refresh_devices): w.setEnabled(idle)
         self.record.setEnabled(recording or idle)
-        self.record.setText('Stop recording' if recording else 'Start dictation' if installed(self.model.currentText()) else 'Set up voice')
-        self.raw.setReadOnly(not idle); self.output.setReadOnly(not idle); self.cancel.setEnabled(recording or self.state=='processing'); self.install.setText('Installed' if installed(self.model.currentText()) else 'Install model'); self.install.setEnabled(idle and not installed(self.model.currentText())); self.setup_progress.setVisible(self.state in ('installing','loading','processing')); self.hotkey_behavior.setEnabled(idle)
+        self.record.setText('Stop recording' if recording else 'Downloading voice…' if self.state=='installing' else 'Loading voice…' if self.state=='loading' else 'Transcribing…' if self.state in ('processing','discarding') else 'Start dictation' if installed(self.model.currentText()) else 'Set up voice')
+        self.raw.setReadOnly(not idle); self.output.setReadOnly(not idle); self.cancel.setEnabled(recording or self.state=='processing'); self.install.setText('Installed' if installed(self.model.currentText()) else 'Install model'); self.install.setEnabled(idle and not installed(self.model.currentText())); self.setup_progress.setVisible(self.state in ('installing','loading','processing')); self.hotkey_behavior.setEnabled(idle); self.hotkey.setEnabled(idle)
     def model_changed(self,*_):
         self.preference_changed()
         if self.state=='idle' and installed(self.model.currentText()): self.preload()
@@ -236,7 +236,7 @@ class Window(QMainWindow):
             except Exception: pass
             self.state='idle'; self.origin=None; self.hud.hide(); self.update_controls(); self.message('Recording discarded.')
         elif self.state=='processing':
-            self.state='discarding'; self.origin=None; self.update_controls(); self.message('Discarding result when recognition finishes…')
+            self.state='discarding'; self.origin=None; self.hud.hide(); self.update_controls(); self.message('Discarding result when recognition finishes…')
     def completed(self,generation,kind,value,error):
         if generation!=self.generation or self.closing: return
         discarded=self.state=='discarding'; self.state='idle'; self.hud.hide(); self.update_controls()
@@ -247,10 +247,15 @@ class Window(QMainWindow):
             return
         if kind=='installing': self.message('Model installed.'); self.preload(); return
         if kind=='loading': self.ready_message(); return
-        if not value: self.message('No speech detected. Retry the last recording from Dictation, or check the microphone.'); return
+        if not value:
+            self.message('No speech detected. Retry the last recording from Dictation, or check the microphone.')
+            if self.from_hotkey:self.hud.display('No speech detected',2000)
+            return
         self.retry_audio=None
         if self.output_dirty:
-            self.raw.setPlainText(value); self.message('New transcript ready. Your edited code is preserved; choose Rebuild code to replace it.'); return
+            self.raw.setPlainText(value); self.message('New transcript ready. Your edited code is preserved; choose Rebuild code to replace it.');
+            if self.from_hotkey:self.hud.display('Review in Relay',2200)
+            return
         self.raw.setPlainText(value); result=self.reformat()
         if result is not None and self.settings.auto_paste and self.mode.currentData()!='python' and self.from_hotkey and not result.warnings and (self.mode.currentData() not in ('python','python-strict') or check_python(result.text) is None) and result.text and all(c.isprintable() for c in result.text) and len(result.text)<=2000:
             try:
@@ -287,7 +292,7 @@ class Window(QMainWindow):
     def validate(self):
         text=self.output.toPlainText()
         error=check_python(text) if self.mode.currentData() in ('python','python-strict') else None
-        self.validation.setText(error or ('Parses as Python' if text and self.mode.currentData() in ('python','python-strict') else ''))
+        self.validation.setText(error or ('Python syntax valid' if text and self.mode.currentData() in ('python','python-strict') else ''))
     def copy_output(self):
         text=self.output.toPlainText()
         if text: QApplication.clipboard().setText(text); self.message('Copied to clipboard.')

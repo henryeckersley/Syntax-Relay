@@ -56,6 +56,8 @@ def install(bootstrap=False, core=False):
         version = platform.mac_ver()[0]
         if version and int(version.split(".")[0]) < 13:
             raise RuntimeError("Desktop installation requires macOS 13 or newer.")
+    print("\nRelay setup · no system changes, no administrator access.", flush=True)
+    print("[1/5] Find the application runtime", flush=True)
     python = find_python()
     if not python and bootstrap:
         print("Preparing a private Python 3.12 runtime...", flush=True)
@@ -77,24 +79,27 @@ def install(bootstrap=False, core=False):
     if not env.exists():
         print("Creating isolated environment with " + python, flush=True)
         run([python, "-m", "venv", env])
-    print("Updating installation tools...", flush=True)
+    print("[2/5] Prepare installation tools", flush=True)
     pip = [binary, "-m", "pip", "--disable-pip-version-check"]
     run(pip + ["install", "--upgrade", "--only-binary=:all:", "pip>=25", "setuptools>=77", "wheel"])
+    print("[3/5] Install application components (network and disk speed determine duration)", flush=True)
     if core:
         run(pip + ["install", "--only-binary=:all:", "."])
+        print("[4/5] Check installed dependencies", flush=True)
         run(pip + ["check"], timeout=60)
         run([binary, "-m", "syntax_relay.cli", "format", "x equals one", "--check-module"], timeout=60)
+        print("[5/5] Formatter ready.", flush=True)
         return binary
-    print("Installing desktop dependencies (binary wheels only)...", flush=True)
+    print("Downloads are standard Python packages, not your microphone recordings.", flush=True)
     run(pip + ["install", "--only-binary=:all:", ".[desktop]"])
+    print("[4/5] Verify installed dependencies and application imports", flush=True)
     run(pip + ["check"], timeout=60)
-    print("Checking installed imports and formatter...", flush=True)
     run([binary, "-c", SMOKE], timeout=60)
     try:
         run([binary, "-c", "import sounddevice as sd; print(sd.query_devices())"], timeout=30)
     except (OSError, subprocess.SubprocessError):
         print("Microphone backend unavailable. Text formatting and audio-file transcription remain available. Check system audio services and permissions.", file=sys.stderr, flush=True)
-    print("Installation checks passed.", flush=True)
+    print("[5/5] Installation checks passed. Relay is ready to open.", flush=True)
     return binary
 
 def main(argv=None):
@@ -121,7 +126,7 @@ def main(argv=None):
         return 130
     except (OSError, RuntimeError, subprocess.SubprocessError, ValueError) as exc:
         print("Installation stopped: " + str(exc), file=sys.stderr)
-        print("Correct the error above, then rerun this installer. The application was not launched.", file=sys.stderr)
+        print("Setup did not finish; no app was launched and existing files were preserved. Rerun the same command after fixing the error. If you need help, share the last error lines (remove any private paths or credentials).", file=sys.stderr)
         return 1
 
 if __name__ == "__main__":

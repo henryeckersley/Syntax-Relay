@@ -40,14 +40,16 @@ if [ ! -x "$UV" ]; then
   trap 'rm -rf "$TMP"' EXIT
   trap 'exit 130' INT
   trap 'exit 143' TERM
-  echo "Preparing Relay's private runtime for $TARGET..." >&2
-  curl --fail --location --silent --show-error --retry 3 --proto '=https' --proto-redir '=https' --connect-timeout 20 --max-time 600 -o "$TMP/uv.tar.gz" "https://github.com/astral-sh/uv/releases/download/$VERSION/uv-$TARGET.tar.gz"
+  echo "Relay preparation: downloading the pinned runtime manager for $TARGET." >&2
+  echo "The download is checked against its published SHA-256 before execution." >&2
+  curl --fail --location --progress-bar --show-error --retry 3 --proto '=https' --proto-redir '=https' --connect-timeout 20 --max-time 600 -o "$TMP/uv.tar.gz" "https://github.com/astral-sh/uv/releases/download/$VERSION/uv-$TARGET.tar.gz"
   if command -v shasum >/dev/null 2>&1; then
     ACTUAL=$(shasum -a 256 "$TMP/uv.tar.gz" | cut -d' ' -f1)
   else
     ACTUAL=$(sha256sum "$TMP/uv.tar.gz" | cut -d' ' -f1)
   fi
-  if [ "$ACTUAL" != "$EXPECTED" ]; then echo "Runtime download checksum mismatch; refusing to execute." >&2; exit 1; fi
+  if [ "$ACTUAL" != "$EXPECTED" ]; then echo "Runtime download checksum mismatch; refusing to execute. No runtime was installed." >&2; exit 1; fi
+  echo "Runtime archive checksum verified." >&2
   tar -xOf "$TMP/uv.tar.gz" "uv-$TARGET/uv" > "$TMP/uv"
   chmod 755 "$TMP/uv"
   mv -f "$TMP/uv" "$UV"
@@ -61,6 +63,7 @@ export UV_NO_CONFIG=1
 export UV_PYTHON_INSTALL_BIN=0
 export UV_NO_PROGRESS=1
 # No shell-profile modifications, global installs, or executable links.
+echo "Preparing private Python 3.12 inside this repository; no global Python changes." >&2
 "$UV" python install 3.12 --no-bin >&2
 PY=$("$UV" python find --managed-python --system 3.12)
 case "$PY" in "$RUNTIME/python/"*) ;; *) echo "Private interpreter path validation failed." >&2; exit 1 ;; esac
