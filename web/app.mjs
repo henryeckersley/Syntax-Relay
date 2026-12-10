@@ -37,3 +37,5 @@ $("clear").addEventListener("click",()=>{raw.value="";out.value="";warnings.text
 $("copy").addEventListener("click",async()=>{try{await navigator.clipboard.writeText(out.value);say("Copied.");}catch{out.focus();out.select();say("Select and copy the highlighted text using your device.");}});
 window.addEventListener("pagehide",()=>{serial++;try{active?.abort();}catch{}reset();});
 busy(false);if(!Speech)say("Browser speech is unavailable. Use your keyboard's microphone or type the transcript, then format it.");
+
+if("serviceWorker" in navigator&&window.isSecureContext)navigator.serviceWorker.register("./sw.js").catch(()=>{});
