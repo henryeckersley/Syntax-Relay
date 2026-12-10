@@ -1,0 +1,25 @@
+name: Native visual review
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'design/capture_mac.py'
+      - '.github/workflows/visual.yml'
+permissions:
+  contents: read
+jobs:
+  visual:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --only-binary=:all: '.[desktop]'
+      - run: python design/capture_mac.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-visuals
+          path: native-visuals/*.png
+          if-no-files-found: error
