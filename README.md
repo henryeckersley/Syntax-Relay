@@ -6,6 +6,14 @@ A free, local-first desktop dictation workspace for Python, other source languag
 
 > Early release (0.1.1). The formatter and core behavior have automated tests. Desktop integration and real microphone recognition require platform testing before relying on this as a daily driver.
 
+## Use in your browser
+
+Open [Syntax Relay](https://syntax-relay.vercel.app/) on a desktop, phone or tablet. No installation, account or API key is required. The browser formatter runs locally in JavaScript; speech uses on-device browser recognition when available, or the browser's speech service only after explicit confirmation. Keyboard dictation and manual entry remain available when speech APIs are absent. The browser edition is not a system-wide keyboard service and does not have the full desktop Whisper engine. Its source is in `web/`.
+
+## Standalone desktop downloads
+
+The [standalone desktop build workflow](https://github.com/henryeckersley/Syntax-Relay/actions/workflows/package.yml) builds and smoke-tests self-contained archives for Apple Silicon and Intel macOS, Windows x64 and Linux x64/ARM64. Open a successful run and download the artifact matching your device. macOS builds are ad-hoc signed only (not Developer ID signed or notarized), Windows builds are unsigned, and Linux still requires compatible system audio/graphics libraries. These are early distribution builds; a successful offscreen test does not establish microphone access or all hardware behavior.
+
 ## Quick start
 
 The desktop installer selects Python 3.12 or 3.11 explicitly, creates a separate environment, upgrades pip, installs binary dependencies only, and checks imports before launch. Python 3.9 is not supported. macOS requires version 13 or later.
