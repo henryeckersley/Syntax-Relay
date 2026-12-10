@@ -52,6 +52,21 @@ function looping(text,seconds){
  }
  return false;
 }
+function codeChunks(audio){
+ if(audio.length<=RATE*12)return [[audio,false]];
+ const chunks=[];let start=0,previousPause=false;const step=RATE/10;
+ function rms(a,b){let sum=0;for(let i=a;i<b;i++)sum+=audio[i]*audio[i];return Math.sqrt(sum/Math.max(1,b-a));}
+ while(audio.length-start>RATE*12){
+  const lo=start+RATE*6,hi=Math.min(start+RATE*12,audio.length-RATE*3);
+  if(hi<=lo)break;
+  let cut=lo,best=Infinity;
+  for(let p=lo;p<=hi;p+=step){const level=rms(p-step,p+step);if(level<best){best=level;cut=p;}}
+  const pause=best<=Math.max(.0025,rms(start,hi)*.12);
+  if(!pause)cut=Math.min(start+RATE*12,audio.length);
+  chunks.push([audio.subarray(start,cut),previousPause]);start=cut;previousPause=pause;
+ }
+ chunks.push([audio.subarray(start),previousPause]);return chunks;
+}
 self.onmessage=async ({data})=>{
  const {id,kind,model,mode,audio}=data||{};
  if(busy){send("error",id,{message:"A recognition operation is already running."});return;}
@@ -66,18 +81,27 @@ self.onmessage=async ({data})=>{
    if(peak<0.2){const gain=Math.min(6,0.65/peak);for(let i=0;i<audio.length;i++)audio[i]=Math.max(-1,Math.min(1,audio[i]*gain));}
    send("decoding",id);
    const seconds=audio.length/RATE;
-   const options={chunk_length_s:25,stride_length_s:4,return_timestamps:mode==="python"?"word":true,do_sample:false,num_beams:3,max_new_tokens:Math.min(350,Math.max(32,Math.ceil(Math.min(seconds,30)*12)))};
-   let result, output;
-   try{result=await recognizer(audio,options);output=transcript(result,mode);}catch(e){if(options.return_timestamps!=="word")throw e;}
-   if(!output||looping(output,seconds)){
-     result=await recognizer(audio,{...options,return_timestamps:true,num_beams:1,repetition_penalty:1.15});
-     output=transcript(result,mode);
+   const chunks=mode==="python"?codeChunks(audio):[[audio,false]];
+   const parts=[];
+   for(const [chunk,pause] of chunks){
+     const duration=chunk.length/RATE;
+     let sum=0;for(const x of chunk)sum+=x*x;
+     if(!chunk.length||Math.sqrt(sum/chunk.length)<.0008)continue;
+     const options={chunk_length_s:25,stride_length_s:4,return_timestamps:mode==="python"?"word":true,do_sample:false,num_beams:3,max_new_tokens:Math.min(350,Math.max(32,Math.ceil(Math.min(duration,30)*12)))};
+     let result, output;
+     try{result=await recognizer(chunk,options);output=transcript(result,mode);}catch(e){if(options.return_timestamps!=="word")throw e;}
+     if(!output||looping(output,duration)){
+       result=await recognizer(chunk,{...options,return_timestamps:true,num_beams:1,repetition_penalty:1.15});
+       output=transcript(result,mode);
+     }
+     if(looping(output,duration)){
+       result=await recognizer(chunk,{...options,return_timestamps:false,num_beams:1,repetition_penalty:1.2,no_repeat_ngram_size:5});
+       output=String(result.text||"").trim();
+     }
+     if(looping(output,duration))throw Error("Speech decoder returned repetitive text. Retry with a different model or a shorter recording.");
+     if(output){if(parts.length)parts.push(pause?"\n":" ");parts.push(output);}
    }
-   if(looping(output,seconds)){
-     result=await recognizer(audio,{...options,return_timestamps:false,num_beams:1,repetition_penalty:1.2,no_repeat_ngram_size:5});
-     output=String(result.text||"").trim();
-   }
-   if(looping(output,seconds))throw Error("Speech decoder returned repetitive text. Retry with a different model or a shorter recording.");
+   const output=parts.join("").trim();
    send("result",id,{text:output,seconds});
  }catch(e){send("error",id,{message:String(e?.message||e).slice(0,500)});}
  finally{busy=false;}

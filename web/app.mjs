@@ -124,6 +124,8 @@ $("clear").onclick=()=>{retryAudio=null;$("retry").hidden=true;raw.value="";out.
 $("copy").onclick=async()=>{if(!out.value)return;try{await navigator.clipboard.writeText(out.value);message("Copied","Paste into your editor when ready.");}catch{out.focus();out.select();message("Select and copy","Use your device's copy command.");}};
 document.addEventListener("keydown",e=>{if((e.ctrlKey||e.metaKey)&&e.shiftKey&&e.code==="Space"){e.preventDefault();if(state==="idle")start();else if(state==="recording")finish();}if(e.key==="Escape"&&state!=="idle")cancelCurrent();});
 window.addEventListener("pagehide",()=>{serial++;try{native?.abort();}catch{}capture?.cleanup();killWorker();});
-if(navigator.deviceMemory&&navigator.deviceMemory>=8)model.value="small";
+// Prefer the more accurate model on desktop-class devices, including Safari where deviceMemory is absent.
+const constrained=(navigator.deviceMemory&&navigator.deviceMemory<6)||/Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+model.value=constrained?"base":"small";
 setState("idle");settingsChanged();formatNow();
 if("serviceWorker" in navigator&&window.isSecureContext)navigator.serviceWorker.register("./sw.js").catch(()=>{});

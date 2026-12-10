@@ -28,6 +28,9 @@ try{
  await check("microphone capture");
  if(nested){
    await page.locator("#clear").click();
+   await page.locator(".settings summary").click();
+   await page.locator("#model").selectOption("small");
+   await page.locator(".settings summary").click();
    await page.locator("#file").setInputFiles(nested);
    await check("nested function", "def find_letter(letter):\n    for row in range(5):\n        for column in range(5):\n            if CIPHER[row][column] == letter:\n                return row, column");
  }

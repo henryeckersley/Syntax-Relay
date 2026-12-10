@@ -69,6 +69,10 @@ export function natural(source,width=4){
  const esc=s=>s.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");
  function names(expr){for(const [label,name] of [...known].sort((a,b)=>b[0].length-a[0].length))if(label!==name)expr=expr.replace(new RegExp("\\b"+esc(label)+"\\b","gi"),()=>name);return expr;}
  function render(line){
+  // Dictation engines often emit punctuation both literally and as spoken words.
+  line=line.replace(/,\s*comma\s*,?/gi," comma ").replace(/\bcomma\s*,/gi,"comma ")
+   .replace(/\b(open (?:parenthesis|bracket|brace))\s*,\s*/gi,"$1 ")
+   .replace(/\b(close (?:parenthesis|bracket|brace))\s*,\s*(?=colon\b)/gi,"$1 ");
   line=line.replace(/^(for\s+.+?)\s+(?:and|inn)\s+(?=range\b)/i,"$1 in ")
    .replace(/\b[A-Z](?:\s*[-–—]\s*[A-Z]){2,}\b/g,v=>v.replace(/[^A-Z]/g,""))
    .replace(/\b[A-Z](?:\s+[A-Z]){2,}(?=\s+(?:index|subscript|at index)\b)/g,v=>v.replace(/\s+/g,""))
@@ -123,6 +127,7 @@ export function natural(source,width=4){
   if(header.test(code)&&code.endsWith(":")){stack.push([code.match(/^(?:async\s+)?(\w+)/)[1],level]);level=Math.min(32,level+1);auto=true;}
  }
  const output=lines.join("\n").trimEnd();
+ if(/(?:^|\n)\s*[^\n]*\b(?:open|close)\s+(?:parenthes|bracket)|\b(?:index|subscript)\s+\w+|,,|==\s+==/.test(output))warnings.push("Unresolved spoken syntax remains; review the transcript.");
  if(/^\s*return\b/m.test(output)&&!/^\s*(?:async\s+)?def\b/m.test(output))warnings.push("Return appears without a function header. Check whether the recording omitted earlier speech.");
  return {text:output,warnings:[...new Set(warnings)]};
 }
