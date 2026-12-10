@@ -2,11 +2,13 @@
 from __future__ import annotations
 import time
 import sys
+import re
+import keyword
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from PySide6.QtCore import Qt, Signal, QObject, QTimer
-from PySide6.QtGui import QFont, QIcon, QPixmap, QPainter, QColor, QPen, QPainterPath, QCursor, QShortcut, QKeySequence
-from PySide6.QtWidgets import (QApplication,QMainWindow,QWidget,QVBoxLayout,QHBoxLayout,QLabel,QPushButton,QComboBox,QPlainTextEdit,QCheckBox,QLineEdit,QSpinBox,QProgressBar,QSystemTrayIcon,QMenu,QFileDialog,QMessageBox)
+from PySide6.QtCore import Qt, Signal, QObject, QTimer, QSize
+from PySide6.QtGui import QFont, QIcon, QPixmap, QPainter, QColor, QPen, QPainterPath, QCursor, QShortcut, QKeySequence, QSyntaxHighlighter, QTextCharFormat, QPalette, QFontDatabase
+from PySide6.QtWidgets import (QApplication,QMainWindow,QWidget,QVBoxLayout,QHBoxLayout,QLabel,QPushButton,QComboBox,QPlainTextEdit,QCheckBox,QLineEdit,QSpinBox,QProgressBar,QSystemTrayIcon,QMenu,QFileDialog,QMessageBox,QSplitter,QFrame)
 from .grammar import transform,check_python,MAX_INPUT
 from .natural import format_natural
 from .speech import Recorder,Recognizer,MODELS,installed,install_model,MAX_SECONDS
@@ -14,7 +16,36 @@ from .settings import Settings,settings_path
 from .hotkey import listen
 from .target import foreground,external_target,allowed_editor,send_paste
 
-STYLE='''QWidget {background:#15161c;color:#f3f3f0;font-size:13px;} QLabel#brand{font-size:29px;font-weight:750;color:#f3f3f0;} QLabel#eyebrow{font-size:11px;font-weight:700;color:#a4a6b6;} QLabel#status{font-size:14px;color:#c8bcff;font-weight:600;} QLabel#muted{color:#989cae;} QPushButton,QComboBox,QSpinBox,QLineEdit{background:#242631;border:1px solid #393c49;border-radius:8px;padding:9px;} QPushButton:hover{background:#303340;} QPushButton:disabled{color:#747789;} QPushButton#record,QPushButton#copy{background:#c8bcff;color:#27203d;font-weight:700;padding:13px;} QPushButton#record:disabled{background:#504862;color:#a39ab8;} QPlainTextEdit{background:#1c1e27;border:1px solid #393c49;border-radius:10px;padding:12px;selection-background-color:#52466f;} QProgressBar{background:#303340;border:0;border-radius:3px;min-height:5px;max-height:5px;} QProgressBar::chunk{background:#c8bcff;border-radius:3px;} QCheckBox{spacing:8px;} QWidget#hud{background:#22242e;border:1px solid #4c4863;border-radius:16px;}'''
+def workspace_style(app):
+    dark=app.palette().color(QPalette.ColorRole.Window).lightness()<128
+    bg,editor,line,ink,muted,accent,selection=("#202124","#191a1d","#393b40","#ececf0","#a2a5ad","#88b8ff","#344864") if dark else ("#f5f5f7","#ffffff","#d8d9de","#202126","#686b73","#1766cc","#dce9ff")
+    return f"""QMainWindow, QWidget#workspace {{background:{bg};color:{ink};}}
+    QLabel#brand {{font-size:24px;font-weight:650;color:{ink};}}
+    QLabel#eyebrow {{font-size:12px;font-weight:600;color:{muted};}}
+    QLabel#status {{font-size:13px;font-weight:500;color:{ink};}}
+    QLabel#muted {{color:{muted};}}
+    QPlainTextEdit {{background:{editor};color:{ink};border:1px solid {line};border-radius:7px;padding:12px;selection-background-color:{selection};}}
+    QPushButton#record {{background:{accent};color:{"#182235" if dark else "#ffffff"};border:0;border-radius:7px;padding:10px 18px;font-weight:600;}}
+    QPushButton#record:disabled {{background:{line};color:{muted};}}
+    QProgressBar {{background:{line};border:0;border-radius:2px;min-height:4px;max-height:4px;}}
+    QProgressBar::chunk {{background:{accent};border-radius:2px;}}
+    QSplitter::handle {{background:transparent;width:10px;}}
+    QWidget#hud {{background:{bg};border:1px solid {line};border-radius:14px;}}"""
+
+class PythonHighlighter(QSyntaxHighlighter):
+    """Local, non-executing lexical highlighting; editor text remains unchanged."""
+    def __init__(self,document,dark):
+        super().__init__(document)
+        self.active=True
+        palette=("#c5a4ff","#a7d6a3","#f4c18c","#9aa0aa","#8cc6ff") if dark else ("#8644a6","#2b7b37","#a24f0b","#777b85","#1456a3")
+        self.rules=[]
+        for pattern,color in [(r"\b(?:"+"|".join(keyword.kwlist)+r")\b",palette[0]),(r"\b(?:True|False|None|print|range|len|enumerate|zip|sum|int|str|list|dict)\b",palette[4]),(r"\b\d+(?:\.\d+)?\b",palette[2]),(r"""(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')""",palette[1]),(r"#.*$",palette[3])]:
+            fmt=QTextCharFormat();fmt.setForeground(QColor(color));self.rules.append((re.compile(pattern),fmt))
+    def highlightBlock(self,text):
+        if not self.active:return
+        for pattern,fmt in self.rules:
+            for m in pattern.finditer(text):self.setFormat(m.start(),m.end()-m.start(),fmt)
+
 
 class Events(QObject):
     start=Signal(); stop=Signal(); done=Signal(int,str,object,object)
@@ -53,25 +84,25 @@ class RecordingHUD(QWidget):
 
 class Window(QMainWindow):
     def __init__(self):
-        super().__init__(); self.setWindowTitle('Syntax Relay'); self.setWindowIcon(icon()); self.resize(920,690); self.setMinimumSize(620,560)
+        super().__init__(); self.setWindowTitle('Syntax Relay'); self.setWindowIcon(icon()); self.resize(1000,680); self.setMinimumSize(680,520)
         self.settings=Settings.load(settings_path()); self.recorder=Recorder(); self.recognizer=Recognizer(); self.pool=ThreadPoolExecutor(max_workers=1,thread_name_prefix='relay'); self.events=Events(); self.events.start.connect(self.global_start); self.events.stop.connect(self.global_stop); self.events.done.connect(self.completed)
         self.state='idle'; self.generation=0; self.listener=None; self.origin=None; self.from_hotkey=False; self.overflow=False; self.closing=False; self.seconds=0; self.hud=RecordingHUD(); self.output_dirty=False; self.writing_output=False
-        root=QWidget(); self.setCentralWidget(root); layout=QVBoxLayout(root); layout.setContentsMargins(26,22,26,22); layout.setSpacing(12)
-        top=QHBoxLayout(); brand_icon=QLabel(); brand_icon.setPixmap(icon().pixmap(38,38)); top.addWidget(brand_icon); title=QLabel('relay.'); title.setObjectName('brand'); top.addWidget(title); top.addStretch(); local=QLabel('LOCAL  /  NO ACCOUNT'); local.setObjectName('eyebrow'); top.addWidget(local); layout.addLayout(top)
-        sub=QLabel('Speak naturally. Pause between statements. Review code before using it.'); sub.setObjectName('muted'); layout.addWidget(sub)
+        root=QWidget(); root.setObjectName('workspace'); self.setCentralWidget(root); layout=QVBoxLayout(root); layout.setContentsMargins(24,20,24,18); layout.setSpacing(11)
+        top=QHBoxLayout(); brand_icon=QLabel(); brand_icon.setPixmap(icon().pixmap(38,38)); top.addWidget(brand_icon); title=QLabel('Syntax Relay'); title.setObjectName('brand'); top.addWidget(title); top.addStretch(); local=QLabel('On-device recognition'); local.setObjectName('eyebrow'); top.addWidget(local); layout.addLayout(top)
+        sub=QLabel('Dictate code directly. Review the result, then paste into your editor.'); sub.setObjectName('muted'); layout.addWidget(sub)
         controls=QHBoxLayout(); self.mode=QComboBox(); self.mode.addItem('Python · natural','python'); self.mode.addItem('Python · exact commands','python-strict'); self.mode.addItem('Generic code','generic'); self.mode.addItem('Plain dictation','text'); self.mode.setCurrentIndex(self.mode.findData(self.settings.mode)); controls.addWidget(self.mode,1)
         self.model=QComboBox(); self.model.addItems(list(MODELS)); self.model.setToolTip('tiny/base for speed; small or medium for improved recognition. Models run locally.'); self.model.setCurrentText(self.settings.model); controls.addWidget(self.model,1)
         self.install=QPushButton('Install model'); self.install.clicked.connect(self.download); controls.addWidget(self.install); layout.addLayout(controls)
         recrow=QHBoxLayout(); self.record=QPushButton('Start recording'); self.record.setObjectName('record'); self.record.clicked.connect(self.toggle); recrow.addWidget(self.record,2); self.cancel=QPushButton('Cancel'); self.cancel.clicked.connect(self.abort); recrow.addWidget(self.cancel); self.file=QPushButton('Audio file…'); self.file.clicked.connect(self.open_file); recrow.addWidget(self.file); layout.addLayout(recrow)
         self.meter=QProgressBar(); self.meter.setRange(0,100); self.meter.setTextVisible(False); layout.addWidget(self.meter); self.status=QLabel(); self.status.setObjectName('status'); self.status.setWordWrap(True); self.status.setTextFormat(Qt.TextFormat.PlainText); layout.addWidget(self.status)
-        split=QHBoxLayout(); left=QVBoxLayout(); right=QVBoxLayout(); a=QLabel('01  /  WHAT YOU SAID'); a.setObjectName('eyebrow'); left.addWidget(a); self.raw=QPlainTextEdit(); self.raw.setUndoRedoEnabled(True); self.raw.setPlaceholderText('def square x, return x times x'); left.addWidget(self.raw); b=QLabel('02  /  YOUR CODE'); b.setObjectName('eyebrow'); right.addWidget(b); self.output=QPlainTextEdit(); mono=QFont('Menlo' if sys.platform=='darwin' else 'Consolas' if sys.platform=='win32' else 'monospace',13); mono.setStyleHint(QFont.StyleHint.Monospace); self.output.setFont(mono); self.output.setPlaceholderText('Your formatted code appears here.'); right.addWidget(self.output); split.addLayout(left,1); split.addLayout(right,1); layout.addLayout(split,1)
+        split=QSplitter(Qt.Orientation.Horizontal); split.setChildrenCollapsible(False); left_panel=QWidget(); right_panel=QWidget(); left=QVBoxLayout(left_panel); right=QVBoxLayout(right_panel); left.setContentsMargins(0,0,0,0); right.setContentsMargins(0,0,0,0); a=QLabel('Transcript'); a.setObjectName('eyebrow'); left.addWidget(a); self.raw=QPlainTextEdit(); self.raw.setUndoRedoEnabled(True); self.raw.setPlaceholderText('def square x, return x times x'); left.addWidget(self.raw); b=QLabel('Python output'); b.setObjectName('eyebrow'); right.addWidget(b); self.output=QPlainTextEdit(); mono=QFont('Menlo' if sys.platform=='darwin' else 'Consolas' if sys.platform=='win32' else 'monospace',13); mono.setStyleHint(QFont.StyleHint.Monospace); self.output.setFont(mono); self.output.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap); self.output.setTabStopDistance(self.output.fontMetrics().horizontalAdvance(' ')*4); self.highlighter=PythonHighlighter(self.output.document(),QApplication.palette().color(QPalette.ColorRole.Window).lightness()<128); self.output.setPlaceholderText('Your formatted code appears here.'); right.addWidget(self.output); split.addWidget(left_panel); split.addWidget(right_panel); split.setSizes([410,550]); layout.addWidget(split,1)
         actions=QHBoxLayout(); self.format=QPushButton('Rebuild code'); self.format.clicked.connect(self.reformat); actions.addWidget(self.format); self.copy=QPushButton('Copy code'); self.copy.setObjectName('copy'); self.copy.clicked.connect(self.copy_output); actions.addWidget(self.copy); self.clear=QPushButton('Clear'); self.clear.clicked.connect(self.clear_text); actions.addWidget(self.clear); actions.addStretch(); self.validation=QLabel(''); self.validation.setWordWrap(True); self.validation.setTextFormat(Qt.TextFormat.PlainText); actions.addWidget(self.validation,1); layout.addLayout(actions)
-        self.advanced_button=QPushButton('Voice settings'); self.advanced_button.setCheckable(True); layout.addWidget(self.advanced_button,0,Qt.AlignmentFlag.AlignLeft)
+        self.advanced_button=QPushButton('Settings…'); self.advanced_button.setCheckable(True); layout.addWidget(self.advanced_button,0,Qt.AlignmentFlag.AlignLeft)
         self.advanced=QWidget(); advanced_layout=QVBoxLayout(self.advanced); advanced_layout.setContentsMargins(0,0,0,0); layout.addWidget(self.advanced); self.advanced.setVisible(False); self.advanced_button.toggled.connect(self.advanced.setVisible)
         prefs=QHBoxLayout(); self.hotkey=QCheckBox('Global hold shortcut'); self.hotkey.setToolTip('Control + Option/Alt + Space. Requires system keyboard permissions.'); self.hotkey.toggled.connect(self.hotkey_changed); prefs.addWidget(self.hotkey); self.auto=QCheckBox('Auto-paste single line'); self.auto.setToolTip('Only after global dictation, in TextEdit or Notepad. Multiline code is copied only if enabled.'); self.auto.setEnabled(sys.platform in ('darwin','win32')); self.auto.toggled.connect(self.auto_changed); prefs.addWidget(self.auto); self.auto_copy=QCheckBox('Copy after shortcut'); self.auto_copy.setToolTip('Replace clipboard with successful output after global dictation. Off by default each session.'); prefs.addWidget(self.auto_copy); prefs.addStretch(); prefs.addWidget(QLabel('Indent')); self.indent=QSpinBox(); self.indent.setRange(1,8); self.indent.setValue(self.settings.indent); prefs.addWidget(self.indent); advanced_layout.addLayout(prefs)
         self.vocab=QLineEdit(self.settings.vocabulary); self.vocab.setMaxLength(500); self.vocab.setPlaceholderText('Vocabulary hints (optional): pandas, HTTP, myVariable'); advanced_layout.addWidget(self.vocab)
         microw=QHBoxLayout(); self.device=QComboBox(); self.device.addItem('System default microphone',None); microw.addWidget(self.device,1); self.refresh_devices=QPushButton('Refresh microphones'); self.refresh_devices.clicked.connect(self.list_devices); microw.addWidget(self.refresh_devices); advanced_layout.addLayout(microw)
-        footer=QLabel('Hold Ctrl + Alt/Option + Space  ·  Release to transcribe  ·  90-second limit  ·  No audio history'); footer.setObjectName('muted'); footer.setWordWrap(True); layout.addWidget(footer)
+        footer=QLabel('Global dictation: Ctrl + Alt/Option + Space (enable in Settings)  ·  Recordings stay in memory'); footer.setObjectName('muted'); footer.setWordWrap(True); layout.addWidget(footer)
         self.tray=None
         if QSystemTrayIcon.isSystemTrayAvailable():
             self.tray=QSystemTrayIcon(icon(),self); menu=QMenu(); menu.addAction('Open Syntax Relay',self.show_window); menu.addAction('Start / stop recording',self.toggle); menu.addAction('Cancel recording',self.abort); menu.addSeparator(); menu.addAction('Quit',self.quit); self.tray.setContextMenu(menu); self.tray.activated.connect(lambda why:self.show_window() if why==QSystemTrayIcon.ActivationReason.DoubleClick else None); self.tray.show()
@@ -80,6 +111,9 @@ class Window(QMainWindow):
         self.raw.textChanged.connect(self.raw_changed); self.output.textChanged.connect(self.output_changed)
         self.timer=QTimer(self); self.timer.setInterval(100); self.timer.timeout.connect(self.tick)
         self.mode.currentIndexChanged.connect(self.preference_changed); self.model.currentTextChanged.connect(self.model_changed); self.indent.valueChanged.connect(self.preference_changed); self.vocab.editingFinished.connect(self.preference_changed); self.output.textChanged.connect(self.validate)
+        file_menu=self.menuBar().addMenu('File'); file_menu.addAction('Open audio…',self.open_file); file_menu.addAction('Clear workspace',self.clear_text); file_menu.addSeparator(); file_menu.addAction('Quit Syntax Relay',self.quit)
+        edit_menu=self.menuBar().addMenu('Edit'); edit_menu.addAction('Copy code',self.copy_output); edit_menu.addAction('Rebuild code',self.reformat)
+        voice_menu=self.menuBar().addMenu('Dictation'); voice_menu.addAction('Start / stop dictation',self.toggle); voice_menu.addAction('Cancel',self.abort); voice_menu.addAction('Settings…',lambda:self.advanced_button.setChecked(not self.advanced_button.isChecked()))
         self.update_controls(); self.ready_message()
         if self.settings.global_hotkey: self.hotkey.setChecked(True)
         if installed(self.model.currentText()): self.preload()
@@ -99,7 +133,7 @@ class Window(QMainWindow):
         self.preference_changed()
         if self.state=='idle' and installed(self.model.currentText()): self.preload()
     def preference_changed(self,*_):
-        self.settings.mode=self.mode.currentData(); self.settings.model=self.model.currentText(); self.settings.indent=self.indent.value(); self.settings.vocabulary=self.vocab.text(); self.save(); self.update_controls(); self.validate()
+        self.highlighter.active=self.mode.currentData() in ('python','python-strict'); self.highlighter.rehighlight(); self.settings.mode=self.mode.currentData(); self.settings.model=self.model.currentText(); self.settings.indent=self.indent.value(); self.settings.vocabulary=self.vocab.text(); self.save(); self.update_controls(); self.validate()
         if self.state=='idle': self.ready_message()
     def save(self):
         try: self.settings.save(settings_path())
@@ -189,7 +223,9 @@ class Window(QMainWindow):
         if kind=='installing': self.message('Model installed.'); self.preload(); return
         if kind=='loading': self.ready_message(); return
         if not value: self.message('No speech detected.'); return
-        self.output_dirty=False; self.raw.setPlainText(value); result=self.reformat()
+        if self.output_dirty:
+            self.raw.setPlainText(value); self.message('New transcript ready. Your edited code is preserved; choose Rebuild code to replace it.'); return
+        self.raw.setPlainText(value); result=self.reformat()
         if result is not None and self.settings.auto_paste and self.mode.currentData()!='python' and self.from_hotkey and not result.warnings and (self.mode.currentData() not in ('python','python-strict') or check_python(result.text) is None) and result.text and all(c.isprintable() for c in result.text) and len(result.text)<=2000:
             try:
                 if external_target(self.origin) and allowed_editor(self.origin) and foreground()==self.origin:
@@ -245,4 +281,4 @@ class Window(QMainWindow):
 
 
 def run():
-    app=QApplication(sys.argv[:1]); app.setApplicationName('Syntax Relay'); app.setStyle('Fusion'); app.setStyleSheet(STYLE); app.setQuitOnLastWindowClosed(False); win=Window(); win.show(); return app.exec()
+    app=QApplication(sys.argv[:1]); app.setApplicationName('Syntax Relay'); app.setStyleSheet(workspace_style(app)); app.setQuitOnLastWindowClosed(False); win=Window(); win.show(); return app.exec()
