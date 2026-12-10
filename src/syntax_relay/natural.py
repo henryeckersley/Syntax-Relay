@@ -24,7 +24,7 @@ ALIASES = (
     (r"\b(?:cubed)\b", "power three"),
     (r"\b(?:plus plus)\b", "plus equals one"),
     (r"\b(?:minus minus)\b", "minus equals one"),
-    (r"\b(?:equals to)\b", "equals"),
+    (r"\b(?:equals to|equal to|equal sign|equal)\b", "equals"),
     (r"\b(?:logical and)\b", "and"),
     (r"\b(?:logical or)\b", "or"),
     (r"\b(?:for each)\b", "for"),
@@ -32,9 +32,9 @@ ALIASES = (
     (r"\b(?:otherwise|elsewise)\b", "else"),
     (r"\b(?:else if)\b", "elif"),
     (r"\b(?:new paragraph|blank line)\b", "\nRELAYBLANK\n"),
-    (r"\b(?:new line|newline|line break|next line|press enter|hit enter|carriage return|enter|back\s*slash\s*n|slash\s*n|n\s*slash)\b|\\n", "\n"),
-    (r"\b(?:end (?:if|for|while|function|class|try|with)|unindent|outdent|dedent)\b", "\nRELAYDEDENT\n"),
+    (r"\b(?:new line|newline|line break|next line|press enter|hit enter|carriage return|enter|back\s*slash\s*(?:n|en)|slash\s*(?:n|en)|(?:n|en)\s*slash)\b|\\n", "\n"),
     (r"\b(?:reset indent|unindent all)\b", "\nRELAYRESET\n"),
+    (r"\b(?:end (?:if|for|while|function|class|try|with)|unindent|outdent|dedent)\b", "\nRELAYDEDENT\n"),
     (r"\b(?:indent|tab in)\b", "\nRELAYINDENT\n"),
 )
 HEADER = re.compile(r"^(?:async\s+)?(?:def|class|if|elif|else|for|while|try|except|finally|with|match|case)\b", re.I)
@@ -126,10 +126,13 @@ def _names(expr,known):
 def _render(line,known,values):
     warnings=[]
     # Already-written punctuation, multi-character operators and strings stay intact.
-    line=re.sub(r"^(?:set|let)\s+(.+?)\s+(?:to|equal(?:s)?)\s+","\\1 equals ",line,flags=re.I)
+    line=re.sub(r"^(?:set|let)\s+(.+?)\s+(?:equals\s+to|equals|to)\s+","\\1 equals ",line,flags=re.I)
+    line=re.sub(r"^((?:return\s+)?(?:print|len|int|float|str|list|tuple|set|sum|max|min|abs|input|range))\b",lambda m:m[0].lower(),line,flags=re.I)
+    line=re.sub(r"^(if|elif|while|assert)(\s+.+?)\s+is\s+(?=\d|zero\b|one\b|two\b|three\b|four\b|five\b|six\b|seven\b|eight\b|nine\b|ten\b)",r"\1\2 double equals ",line,flags=re.I)
     line=re.sub(r"^(?:increase|increment)\s+(.+?)\s+by\s+","\\1 plus equals ",line,flags=re.I)
     line=re.sub(r"^(?:decrease|decrement)\s+(.+?)\s+by\s+","\\1 minus equals ",line,flags=re.I)
     line=re.sub(r"^function\s+","def ",line,flags=re.I)
+    line=re.sub(r"^(?:async\s+)?(?:def|class|if|elif|else|for|while|try|except|finally|with|match|case|return|yield|import|from|raise|assert|pass|break|continue)\b",lambda m:m[0].lower(),line,flags=re.I)
     if HEADER.match(line): line=re.sub(r"\s+then[,.]?$","",line,flags=re.I)
     assign=re.match(r"^([A-Za-z_]\w*(?:\s+[A-Za-z_]\w*){0,4})\s+(?:equals|assign|equal sign|=)\s*(.*)$",line,re.I)
     if assign and not HEADER.match(line) and assign[1].lower().split()[0] not in KEYWORDS and assign[1].lower().split()[-1] not in {"plus","minus","times","divide","double","not"}:
@@ -165,7 +168,7 @@ def _render(line,known,values):
     code=re.sub(r"\brange\s+from\s+([-\w.]+)\s+to\s+([-\w.]+)",r"range(\1, \2)",code)
     code=re.sub(r"\brange\s+([-\w.]+)(?![\w.(])",r"range(\1)",code)
     m=re.match(r"^((?:return\s+)?(?:print|len|int|float|str|list|tuple|set|sum|max|min|abs|input))\s+(.+)$",code)
-    if m and not m[2].startswith("("):
+    if m and not m[2].startswith(("(","=","+=","-=","*=","/=",":=")):
         expr=m[2]
         try: ast.parse(expr,mode="eval")
         except (SyntaxError,ValueError):
@@ -220,8 +223,8 @@ def format_natural(source,*,indent_width=4):
             if not auto_indent:level=min(32,level+1);stack.append(("explicit",level-1))
             auto_indent=False;continue
         auto_indent=False
-        if re.match(r"^return\s+(?=[A-Za-z_]\w*\s+(?:equals|assign|equal sign)\b)",raw,re.I) and lines:
-            raw=re.sub(r"^return\s+","",raw,flags=re.I)
+        if re.match(r"^return[,.:]?\s+(?=[A-Za-z_]\w*\s+(?:equals|assign|equal sign)\b)",raw,re.I) and lines:
+            raw=re.sub(r"^return[,.:]?\s+","",raw,flags=re.I)
             warnings.append("Interpreted return before a new assignment as a line break.")
         if re.match(r"^return\s+(?:print|set|let|def|class|if|for|while)\b",raw,re.I) and lines and not any(k=="def" for k,_ in stack):
             raw=re.sub(r"^return\s+","",raw,flags=re.I)
