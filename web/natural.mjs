@@ -40,6 +40,9 @@ export function natural(source,width=4){
  text=text.replace(/\s*,\s*(?=(?:open (?:parenthesis|bracket|brace)|close (?:parenthesis|bracket|brace)|colon|comma|equals?)\b)/gi," ")
   .replace(/\b(open (?:parenthesis|bracket|brace)|close (?:parenthesis|bracket|brace)|colon|comma|equals?)\s*,\s*/gi,"$1 ")
   .replace(/\b(return|yield|raise|print|assert)\s*,\s*(?=\w)/gi,"$1 ");
+ const signature=/^([ \t]*)(?:f|deaf|left|depth|deff)\s+([A-Za-z_]\w*(?:\s+[A-Za-z_]\w*)*?)\s+(?:open parenthesis|\()\s*[^()\n]*?(?:close parenthesis|\))\s*(?:colon|:)/gim;
+ if(/\b(?:return|yield)\b/i.test(text))text=text.replace(signature,(v,indent)=>{warnings.push("Interpreted an uncertain function-header word as def; review it.");return indent+"def "+v.slice(indent.length).replace(/^\S+\s+/,"");});
+ text=text.replace(/\b[a-zA-Z](?:\s*[-–—]\s*[a-zA-Z]){3,}(?=\s+(?:index|subscript|at index)\b)/g,v=>{const letters=v.replace(/[^A-Za-z]/g,"");if(letters!==letters.toUpperCase())warnings.push("Interpreted spelled letters as an uppercase identifier; verify its case.");return letters.toUpperCase();});
  const header=/^(?:async\s+)?(?:def|class|if|elif|else|for|while|try|except|finally|with|match|case)\b/i;
  const keyword=new Set("if elif else for while def class try except finally with match case return yield print import from raise assert pass break continue set let increase decrease".split(" "));
  const opEnd=/(?:[=+\-*/%.,]|(?:\b(?:and|or|not|in|is|equals|plus|minus|times|by|to|dot|comma|open parenthesis|open bracket|open brace)))$/i;

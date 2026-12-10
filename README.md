@@ -134,3 +134,5 @@ MIT-licensed original project code. The speech backend uses [faster-whisper](htt
 ### Desktop interfaces
 
 On macOS, `syntax-relay app` opens the AppKit workspace and menu-bar utility, using the system appearance and native visual-effect material. `syntax-relay app --classic` opens the existing cross-platform workspace on Mac as a compatibility option. Windows and Linux retain the cross-platform desktop UI and shared local recognition and formatter. Browser and Windows ARM support remain subject to the documented limitations. Native Mac UI is a development revision until its device and packaged tests pass.
+
+The native Mac interface registers its selected global shortcut with the operating system rather than listening to all key events. If a combination is unavailable, choose another in Settings. Microphone access is still required. The classic Qt interface and other operating systems have their own shortcut permission requirements.

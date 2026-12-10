@@ -243,7 +243,7 @@ def format_natural(source,*,indent_width=4):
     # ordinary subtraction. Preserve ordinary arithmetic everywhere else.
     spelled=r"\b[a-zA-Z](?:\s*[-–—]\s*[a-zA-Z]){3,}(?=\s+(?:index|subscript|at index)\b)"
     def join_spelled(m):
-        if m[0].islower() or not m[0].isupper():warnings.append("Interpreted spelled letters as an uppercase identifier; verify its case.")
+        if not m[0].isupper():warnings.append("Interpreted spelled letters as an uppercase identifier; verify its case.")
         return re.sub(r"[^A-Za-z]","",m[0]).upper()
     protected=re.sub(spelled,join_spelled,protected)
     # Bare return following a completed line is ambiguous. Preserve the token as a

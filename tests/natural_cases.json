@@ -230,5 +230,25 @@
   {
     "spoken": "def square open, parentheses, x close, parentheses colon return x times x",
     "expected": "def square(x):\n    return x * x"
+  },
+  {
+    "spoken": "F square open parenthesis x close parenthesis colon return x times x",
+    "expected": "def square(x):\n    return x * x"
+  },
+  {
+    "spoken": "Left measure open parenthesis amount close parenthesis colon return amount",
+    "expected": "def measure(amount):\n    return amount"
+  },
+  {
+    "spoken": "if a -b -c -d index row equals equals five colon print row",
+    "expected": "if ABCD[row] == 5:\n    print(row)"
+  },
+  {
+    "spoken": "x equals a minus b minus c minus d",
+    "expected": "x = a - b - c - d"
+  },
+  {
+    "spoken": "def f open parenthesis x close parenthesis colon return x",
+    "expected": "def f(x):\n    return x"
   }
 ]
