@@ -19,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, macos-15-intel, windows-latest, ubuntu-latest, ubuntu-24.04-arm]
+        os: [macos-latest, macos-15-intel, windows-latest, ubuntu-22.04, ubuntu-24.04-arm]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:
@@ -34,9 +34,43 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install --only-binary=:all: '.[desktop]' 'pyinstaller>=6.15,<7'
           python -m pip check
-      - run: python scripts/package.py
+      - name: Test release source and build executable
+        run: |
+          python -m pip install --only-binary=:all: 'pytest>=8,<10'
+          python -m pytest -q
+          python scripts/package.py
+        env:
+          QT_QPA_PLATFORM: offscreen
       - uses: actions/upload-artifact@v4
         with:
           name: Syntax-Relay-${{ matrix.os }}
           path: release/*
           if-no-files-found: error
+  publish-candidate:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[release-candidate]'))
+    needs: package
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: Syntax-Relay-*
+          path: downloads
+          merge-multiple: true
+      - name: Check archive inventory and checksums
+        run: |
+          cd downloads
+          test "$(find . -maxdepth 1 -type f | wc -l)" -eq 5
+          sha256sum *.zip *.tar.gz > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+      - name: Publish verified desktop release candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(python3 -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")
+          TAG="v${VERSION}-rc.${GITHUB_SHA:0:8}"
+          gh release create "$TAG" downloads/* --target "$GITHUB_SHA" --prerelease --title "Syntax Relay $VERSION release candidate" --notes "Self-contained, smoke-tested desktop archives for macOS Intel/Apple Silicon, Windows x64, and Linux x64/ARM64. macOS builds are ad-hoc signed and not notarized; Windows builds are unsigned. Speech models download on first use. Real-device microphone performance and native permission handling require additional verification. SHA256SUMS.txt contains archive checksums."
