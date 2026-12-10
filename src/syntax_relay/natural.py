@@ -91,6 +91,9 @@ def _split(line):
         left=line[start:m.start()].strip(); right=line[m.start():].strip(); word=m[0].lower()
         if HEADER.match(left): left=re.sub(r"\s+then$","",left.rstrip(",.").rstrip(),flags=re.I)
         elif left.endswith("."): left=left[:-1].rstrip()
+        if word=="print" and re.search(r"(?:=|\bequals\b)",left,re.I) and re.search(r"\d\s*[-–—]\s*$",left) and not re.match(r"^print\s*\(",right,re.I):
+            left=re.sub(r"\s*[-–—]\s*$","",left)
+            parts.append(left);start=m.start();continue
         if not left or _depth(left)>0 or not _complete(left): continue
         # "return print(...)", "from x import y", and comprehension/ternary syntax.
         if re.fullmatch(r"(?:return|yield|raise|assert|from|import|for|if|while|with|async)",left,re.I): continue
@@ -110,7 +113,7 @@ def _split(line):
     for part in parts:
         if HEADER.match(part) or re.match(r"^(?:return|yield|assert|raise|print)\b",part,re.I):
             result.append(part);continue
-        marks=list(re.finditer(r"\b([A-Za-z_]\w*)\s+(?:equals|equal sign|assign)\b",part,re.I))
+        marks=list(re.finditer(r"\b([A-Za-z_]\w*)\s*(?:(?:equals|equal sign|assign)\b|(?<![!<>=+*/-])=(?!=))",part,re.I))
         offset=0
         for mark in marks[1:]:
             if mark[1].lower() in {"double","not","plus","minus","times","divide","is"}:continue
@@ -190,6 +193,8 @@ def format_natural(source,*,indent_width=4):
         try: ast.parse(source);return Result(source.strip("\n"))
         except (SyntaxError,ValueError,RecursionError): pass
     protected,values,warnings=_protect(source)
+    if re.search(r"(?:=|\bequals\b)[^\n]*\d\s*[-–—]\s*print\s+(?!\s*\()",protected,re.I):
+        warnings.append("Interpreted a dash before a bare print statement as a line boundary.")
     for pattern,replacement in ALIASES: protected=re.sub(pattern,replacement,protected,flags=re.I)
     # Bare return following a completed line is ambiguous. Preserve the token as a
     # keyword inside a function; treat an explicit trailing keyboard command as
