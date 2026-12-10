@@ -15,7 +15,9 @@ def test_workspace(monkeypatch,tmp_path):
     win=desktop.Window()
     try:
         assert not win.hotkey.isChecked() and not win.auto.isChecked() and not win.auto_copy.isChecked()
-        assert not win.record.isEnabled()
+        assert win.record.isEnabled() and win.record.text()=='Set up voice'
+        win.raw.setPlainText('def square x, return x times x')
+        assert win.reformat().text=='def square(x):\n    return x * x'
         win.raw.setPlainText('x equals one')
         assert win.reformat().text=='x = 1'
         assert win.output.toPlainText()=='x = 1'
