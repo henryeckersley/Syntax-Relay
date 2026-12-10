@@ -90,5 +90,41 @@
   {
     "spoken": "def f():\n    return 5",
     "expected": "def f():\n    return 5"
+  },
+  {
+    "spoken": "def square x, return x times x",
+    "expected": "def square(x):\n    return x * x"
+  },
+  {
+    "spoken": "x equals five. y equals ten.",
+    "expected": "x = 5\ny = 10"
+  },
+  {
+    "spoken": "if x is equal to five then print x",
+    "expected": "if x == 5:\n    print(x)"
+  },
+  {
+    "spoken": "for i in range one comma ten print i",
+    "expected": "for i in range(1, 10):\n    print(i)"
+  },
+  {
+    "spoken": "def f x y return x plus y",
+    "expected": "def f(x, y):\n    return x + y"
+  },
+  {
+    "spoken": "def f(x):\n    return x\nprint(f(3))",
+    "expected": "def f(x):\n    return x\nprint(f(3))"
+  },
+  {
+    "spoken": "x equals five return print x",
+    "expected": "x = 5\nprint(x)"
+  },
+  {
+    "spoken": "return open parenthesis x plus y close parenthesis",
+    "expected": "return (x + y)"
+  },
+  {
+    "spoken": "x equals two plus three times four",
+    "expected": "x = 2 + 3 * 4"
   }
 ]
