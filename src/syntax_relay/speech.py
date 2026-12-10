@@ -1,0 +1,125 @@
+"""Offline recognition. Network access occurs only in the explicit install command."""
+from __future__ import annotations
+
+import os
+import threading
+from pathlib import Path
+
+MODELS = {'tiny.en':'Systran/faster-whisper-tiny.en','base.en':'Systran/faster-whisper-base.en','small.en':'Systran/faster-whisper-small.en','medium.en':'Systran/faster-whisper-medium.en'}
+REVISIONS = {
+    'tiny.en':'0d3d19a32d3338f10357c0889762bd8d64bbdeba',
+    'base.en':'3d3d5dee26484f91867d81cb899cfcf72b96be6c',
+    'small.en':'d1d751a5f8271d482d14ca55d9e2deeebbae577f',
+    'medium.en':'a29b04bd15381511a9af671baec01072039215e3',
+}
+MODEL_FILES = ('config.json','model.bin','tokenizer.json','vocabulary.txt')
+RATE=16000
+MAX_SECONDS=90
+
+
+def model_root() -> Path:
+    return Path(os.environ.get('SYNTAX_RELAY_MODELS',str(Path.home()/'.syntax-relay'/'models'))).expanduser()
+
+
+def model_path(name: str) -> Path:
+    if not isinstance(name,str) or name not in MODELS: raise ValueError('Unknown model')
+    return model_root()/name
+
+
+def installed(name: str) -> bool:
+    root=model_path(name)
+    try: return all((root/f).is_file() and (root/f).stat().st_size>0 for f in MODEL_FILES)
+    except OSError: return False
+
+
+def install_model(name: str) -> Path:
+    os.environ['HF_HUB_DISABLE_TELEMETRY']='1'
+    from huggingface_hub import snapshot_download
+    root=model_path(name)
+    root.mkdir(parents=True,exist_ok=True)
+    snapshot_download(repo_id=MODELS[name],revision=REVISIONS[name],local_dir=str(root),allow_patterns=list(MODEL_FILES)+['preprocessor_config.json'],token=False,endpoint='https://huggingface.co')
+    if not installed(name): raise RuntimeError('Model files are incomplete. Retry installation.')
+    return root
+
+
+class Recorder:
+    """Bounded in-memory recording; no temporary microphone files."""
+    def __init__(self, max_seconds: int=MAX_SECONDS):
+        if not 1<=max_seconds<=MAX_SECONDS: raise ValueError('Invalid duration limit')
+        self.max_seconds=max_seconds; self.sample_rate=RATE; self.max_samples=RATE*max_seconds
+        self._lock=threading.Lock(); self._stream=None; self._buffer=None; self._length=0; self._accept=False; self._overflow=False
+
+    def start(self, device=None):
+        import numpy as np
+        import sounddevice as sd
+        if self._stream is not None: raise RuntimeError('Already recording')
+        rates=[RATE]
+        try:
+            native=int(sd.query_devices(device,'input')['default_samplerate'])
+            if 8000<=native<=96000 and native!=RATE: rates.append(native)
+        except (AttributeError,TypeError,ValueError,RuntimeError,OSError): pass
+        for rate in rates:
+            self.sample_rate=rate; self.max_samples=rate*self.max_seconds
+            self._buffer=np.empty(self.max_samples,dtype=np.float32); self._length=0; self._overflow=False; self._accept=True
+            stream=None
+            try:
+                stream=sd.InputStream(samplerate=rate,channels=1,dtype='float32',callback=self._callback,device=device,blocksize=0)
+                stream.start(); self._stream=stream; return
+            except Exception:
+                self._accept=False; self._buffer=None
+                if stream is not None: stream.close()
+                if rate==rates[-1]: raise
+
+    def _callback(self, indata, frames, _time, status):
+        with self._lock:
+            if not self._accept: return
+            if status: self._overflow=True
+            n=min(frames,self.max_samples-self._length)
+            if n>0:
+                self._buffer[self._length:self._length+n]=indata[:n,0]
+                self._length+=n
+            if self._length>=self.max_samples: self._accept=False
+
+    def level(self) -> float:
+        import numpy as np
+        with self._lock:
+            if self._buffer is None or not self._length: return 0.
+            x=self._buffer[max(0,self._length-self.sample_rate//10):self._length]
+            return float(np.sqrt(np.mean(x*x)))
+
+    def stop(self, *, discard=False):
+        with self._lock: self._accept=False
+        stream,self._stream=self._stream,None
+        try:
+            if stream is not None:
+                try: stream.stop()
+                finally: stream.close()
+        finally:
+            with self._lock:
+                data=None if discard or self._buffer is None else self._buffer[:self._length].copy()
+                self._buffer=None; self._length=0
+        if data is not None and len(data) and self.sample_rate!=RATE:
+            from .file_audio import resample_array
+            data=resample_array(data,self.sample_rate)
+        return data,self._overflow
+
+
+class Recognizer:
+    def __init__(self): self._model=None; self._name=None
+    def load(self,name):
+        if self._name==name and self._model is not None: return
+        if not installed(name): raise RuntimeError(f'Model {name} is not installed. Use Install model first.')
+        from faster_whisper import WhisperModel
+        self._model=WhisperModel(str(model_path(name)),device='cpu',compute_type='int8',local_files_only=True,cpu_threads=max(1,min(8,os.cpu_count() or 2)))
+        self._name=name
+    def transcribe(self,audio,name='base.en',mode='text',vocabulary=''):
+        import numpy as np
+        if not isinstance(audio,np.ndarray): raise ValueError('Expected a decoded audio array')
+        if isinstance(audio,np.ndarray):
+            if audio.ndim!=1 or len(audio)>RATE*MAX_SECONDS: raise ValueError('Invalid recording')
+            if len(audio)<RATE//5 or not np.isfinite(audio).all() or float(np.max(np.abs(audio)))<0.003: return ''
+        self.load(name)
+        hints='Python, def, elif, NumPy, API, JSON, snake case, open parenthesis, end literal' if mode!='text' else ''
+        hints=', '.join(x for x in (hints,vocabulary[:500]) if x)
+        segments,_=self._model.transcribe(audio,language='en',beam_size=5,vad_filter=True,condition_on_previous_text=False,temperature=0.0,hotwords=hints or None)
+        return ''.join(s.text for s in segments).strip()

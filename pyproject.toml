@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "syntax-relay"
+version = "0.1.0"
+description = "Local voice dictation and explicit spoken programming syntax."
+readme = "README.md"
+requires-python = ">=3.11,<3.14"
+license = {text = "MIT"}
+dependencies = []
+
+[project.optional-dependencies]
+speech = ["faster-whisper>=1.2.1,<2", "numpy>=1.26,<3", "sounddevice>=0.5,<1", "av>=11,<19"]
+desktop = ["faster-whisper>=1.2.1,<2", "numpy>=1.26,<3", "sounddevice>=0.5,<1", "av>=11,<19", "PySide6>=6.8,<7", "pynput>=1.7.7,<2", "pyobjc-framework-Cocoa>=10,<13; sys_platform == 'darwin'"]
+test = ["pytest>=8,<10", "numpy>=1.26,<3"]
+
+[project.scripts]
+syntax-relay = "syntax_relay.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
