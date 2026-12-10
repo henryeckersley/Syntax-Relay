@@ -1,0 +1,54 @@
+"""Regression tests for installation; never download packages or alter the host."""
+import importlib.util
+import subprocess
+from pathlib import Path
+import pytest
+
+spec = importlib.util.spec_from_file_location("relay_installer", Path(__file__).resolve().parents[1] / "scripts" / "install.py")
+installer = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(installer)
+
+@pytest.mark.parametrize("version,expected", [([3,9],False),([3,10],False),([3,11],True),([3,12],True),([3,13],False)])
+def test_interpreter_version(monkeypatch,version,expected):
+    import json
+    monkeypatch.setattr(installer.subprocess,"check_output",lambda *a,**k:json.dumps([version,"arm64","python"]))
+    assert bool(installer.inspect(["python"])) == expected
+
+def test_missing_python_is_non_destructive(monkeypatch,tmp_path):
+    monkeypatch.setattr(installer,"ENV",tmp_path/"env")
+    monkeypatch.setattr(installer,"find_python",lambda:None)
+    with pytest.raises(RuntimeError,match="Python 3.12"):
+        installer.install()
+    assert not installer.ENV.exists()
+
+def test_failed_install_never_launches(monkeypatch):
+    def fail(*a,**k):
+        raise subprocess.CalledProcessError(1,["pip"])
+    monkeypatch.setattr(installer,"install",fail)
+    monkeypatch.setattr(installer.subprocess,"call",lambda *a,**k:pytest.fail("Unexpected app launch"))
+    assert installer.main(["--launch"]) == 1
+
+def test_incompatible_environment_is_preserved(monkeypatch,tmp_path):
+    env=tmp_path/"env"
+    env.mkdir()
+    sentinel=env/"important"
+    sentinel.write_text("preserve")
+    monkeypatch.setattr(installer,"ENV",env)
+    monkeypatch.setattr(installer,"find_python",lambda:"python")
+    with pytest.raises(RuntimeError,match="incomplete or incompatible"):
+        installer.install()
+    assert sentinel.read_text()=="preserve"
+
+def test_install_steps_use_binary_dependencies(monkeypatch,tmp_path):
+    env=tmp_path/"env"
+    monkeypatch.setattr(installer,"ENV",env)
+    monkeypatch.setattr(installer,"find_python",lambda:"python")
+    calls=[]
+    monkeypatch.setattr(installer,"run",lambda command,**kwargs:calls.append([str(x) for x in command]))
+    binary=installer.install()
+    assert str(binary).startswith(str(env))
+    installs=[call for call in calls if "install" in call]
+    assert len(installs)==2
+    assert all("--only-binary=:all:" in call for call in installs)
+    assert calls[-2][-1]=="check"
+    assert calls[-1][-2]=="-c"
