@@ -16,22 +16,26 @@ permissions:
 jobs:
   browser:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --test web/formatter.test.mjs
+      - run: node --test web/formatter.test.mjs web/natural.test.mjs
       - name: Install browser test tools
         working-directory: web
         run: |
-          npm install --no-save --ignore-scripts playwright@1.58.2
+          npm install --no-save --ignore-scripts --no-audit playwright@1.58.2
+          npm run build
           npx playwright install --with-deps chromium firefox webkit
+      - run: sudo apt-get update && sudo apt-get install -y espeak-ng
       - name: Test three browser engines
         run: |
-          python3 -m http.server 8123 --directory web --bind 127.0.0.1 &
+          python3 -m http.server 8123 --directory web/dist --bind 127.0.0.1 &
           SERVER=$!
           trap 'kill "$SERVER" || true' EXIT
           for i in $(seq 1 20); do curl -fsS http://127.0.0.1:8123/ >/dev/null && break; sleep 1; done
           node web/browser.test.mjs
+          espeak-ng -v en-us -s 140 -w /tmp/relay-voice.wav 'x equals five. print x.'
+          node web/speech.test.mjs /tmp/relay-voice.wav
