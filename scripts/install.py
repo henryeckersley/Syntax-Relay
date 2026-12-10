@@ -18,6 +18,7 @@ PROBE = "import json,sys,platform; print(json.dumps([list(sys.version_info[:2]),
 SMOKE = "import numpy, sounddevice, av, ctranslate2, onnxruntime, faster_whisper; from PySide6.QtWidgets import QApplication; from syntax_relay.grammar import transform; assert transform('x equals one','python').text == 'x = 1'"
 
 def candidates():
+    yield [sys.executable]
     if sys.platform == "win32":
         yield ["py", "-3.12"]
         yield ["py", "-3.11"]
@@ -28,7 +29,6 @@ def candidates():
                 yield [str(p)]
         if shutil.which(name):
             yield [name]
-    yield [sys.executable]
 
 def inspect(command):
     try:
