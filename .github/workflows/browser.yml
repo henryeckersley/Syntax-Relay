@@ -1,0 +1,34 @@
+name: Browser workspace
+on:
+  push:
+    paths:
+      - 'web/**'
+      - '.github/workflows/browser.yml'
+  pull_request:
+    paths:
+      - 'web/**'
+      - '.github/workflows/browser.yml'
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test web/formatter.test.mjs
+      - name: Install browser test tools
+        working-directory: web
+        run: |
+          npm install --no-save --ignore-scripts playwright@1.58.2
+          npx playwright install --with-deps chromium firefox webkit
+      - name: Test three browser engines
+        run: |
+          python3 -m http.server 8123 --directory web --bind 127.0.0.1 &
+          SERVER=$!
+          trap 'kill "$SERVER" || true' EXIT
+          for i in $(seq 1 20); do curl -fsS http://127.0.0.1:8123/ >/dev/null && break; sleep 1; done
+          node web/browser.test.mjs
