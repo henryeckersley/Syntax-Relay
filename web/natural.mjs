@@ -25,7 +25,7 @@ export function natural(source,width=4){
   [/\b(?:at most|no more than)\b/gi,"less than or equal to"],[/\b(?:at least|no less than)\b/gi,"greater than or equal to"],
   [/\b(?:multiplied by|multiply by)\b/gi,"times"],[/\b(?:divide by|over)\b/gi,"divided by"],
   [/\b(?:to the power of|raised to the power of)\b/gi,"power"],[/\bsquared\b/gi,"power two"],[/\bcubed\b/gi,"power three"],
-  [/\bplus plus\b/gi,"plus equals one"],[/\bminus minus\b/gi,"minus equals one"],[/\b(?:equals to|equal to|equal sign|equal)\b/gi,"equals"],
+  [/\bplus plus\b/gi,"plus equals one"],[/\bminus minus\b/gi,"minus equals one"],[/\b(?:is not equal to|is not equal|not equal to)\b/gi,"not equals"],[/\b(?:is equal to|is exactly)\b/gi,"double equals"],[/(?<!or )(?<!not )\b(?:equals to|equal to|equal sign|equal)\b/gi,"equals"],
   [/\blogical and\b/gi,"and"],[/\blogical or\b/gi,"or"],[/\bfor each\b/gi,"for"],
   [/\b(?:define a function|define function|function named|function called)\b/gi,"def"],
   [/\b(?:otherwise|elsewise)\b/gi,"else"],[/\belse if\b/gi,"elif"],
