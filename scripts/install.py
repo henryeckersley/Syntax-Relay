@@ -50,8 +50,8 @@ def find_python():
 def run(command, timeout=1200, **kwargs):
     subprocess.run([str(x) for x in command], cwd=str(ROOT), check=True, timeout=timeout, **kwargs)
 
-def install(bootstrap=False):
-    if sys.platform == "darwin":
+def install(bootstrap=False, core=False):
+    if sys.platform == "darwin" and not core:
         import platform
         version = platform.mac_ver()[0]
         if version and int(version.split(".")[0]) < 13:
@@ -64,15 +64,21 @@ def install(bootstrap=False):
             python = find_python()
     if not python:
         raise RuntimeError("Install Python 3.12 from https://www.python.org/downloads/ (or run brew install python@3.12), then rerun this command. Python 3.9 is not supported.")
-    binary = ENV / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
-    if ENV.exists() and (not (ENV / "pyvenv.cfg").is_file() or not inspect([str(binary)])):
+    env = ROOT / ".venv-relay-core" if core else ENV
+    binary = env / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
+    if env.exists() and (not (env / "pyvenv.cfg").is_file() or not inspect([str(binary)])):
         raise RuntimeError("Existing .venv-relay is incomplete or incompatible. Rename that folder to preserve it, then rerun.")
-    if not ENV.exists():
+    if not env.exists():
         print("Creating isolated environment with " + python, flush=True)
-        run([python, "-m", "venv", ENV])
+        run([python, "-m", "venv", env])
     print("Updating installation tools...", flush=True)
     pip = [binary, "-m", "pip", "--disable-pip-version-check"]
     run(pip + ["install", "--upgrade", "--only-binary=:all:", "pip>=25", "setuptools>=77", "wheel"])
+    if core:
+        run(pip + ["install", "--only-binary=:all:", "."])
+        run(pip + ["check"], timeout=60)
+        run([binary, "-m", "syntax_relay.cli", "format", "x equals one", "--check-module"], timeout=60)
+        return binary
     print("Installing desktop dependencies (binary wheels only)...", flush=True)
     run(pip + ["install", "--only-binary=:all:", ".[desktop]"])
     run(pip + ["check"], timeout=60)
@@ -90,16 +96,19 @@ def main(argv=None):
     parser.add_argument("--bootstrap", action="store_true", help="Install Python 3.12 using existing Homebrew if necessary (macOS only)")
     parser.add_argument("--launch", action="store_true", help="Launch the app only after installation passes")
     parser.add_argument("--check", action="store_true", help="Find a supported Python without installing anything")
+    parser.add_argument("--core", action="store_true", help="Install the dependency-free command-line formatter only")
     args = parser.parse_args(argv)
     try:
         if args.check:
             found = find_python()
             print(found or "No supported Python 3.11 or 3.12 found.")
             return 0 if found else 1
-        binary = install(args.bootstrap)
+        if args.core and args.launch:
+            raise RuntimeError("--core installs the formatter, not the desktop application; omit --launch.")
+        binary = install(args.bootstrap, core=args.core)
         if args.launch:
             return subprocess.call([str(binary), "-m", "syntax_relay.cli", "app"], cwd=str(ROOT))
-        print("Launch using: " + str(binary) + " -m syntax_relay.cli app")
+        print("Launch using: " + str(binary) + (" -m syntax_relay.cli format --help" if args.core else " -m syntax_relay.cli app"))
         return 0
     except KeyboardInterrupt:
         print("\nCancelled. No existing environment was deleted.", file=sys.stderr)
