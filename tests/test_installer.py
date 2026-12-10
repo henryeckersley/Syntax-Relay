@@ -50,5 +50,16 @@ def test_install_steps_use_binary_dependencies(monkeypatch,tmp_path):
     installs=[call for call in calls if "install" in call]
     assert len(installs)==2
     assert all("--only-binary=:all:" in call for call in installs)
-    assert calls[-2][-1]=="check"
-    assert calls[-1][-2]=="-c"
+    assert calls[-3][-1]=="check"
+    assert calls[-2][-2]=="-c"
+    assert "sounddevice" in calls[-1][-1]
+
+
+def test_unavailable_audio_does_not_block_install(monkeypatch,tmp_path):
+    monkeypatch.setattr(installer,"ENV",tmp_path/"env")
+    monkeypatch.setattr(installer,"find_python",lambda:"python")
+    def run(command,**kwargs):
+        if "sounddevice" in str(command[-1]):
+            raise subprocess.CalledProcessError(1,command)
+    monkeypatch.setattr(installer,"run",run)
+    assert installer.install() == installer.ENV / ("Scripts/python.exe" if installer.sys.platform=="win32" else "bin/python")
