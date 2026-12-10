@@ -22,7 +22,7 @@ On macOS, if you have Homebrew but no compatible Python, use `python3 scripts/in
 
 To update an existing clone, run `git pull --ff-only` before the installer. The installer never deletes a prior environment. To launch without reinstalling, use `.venv-relay/bin/python -m syntax_relay.cli app` on macOS/Linux, or `.venv-relay\Scripts\python.exe -m syntax_relay.cli app` on Windows.
 
-Linux: install the system PortAudio library (e.g. `sudo apt install libportaudio2` on Debian/Ubuntu) and the Qt platform libraries for your desktop. Global hotkeys may work under X11, but Wayland usually restricts them. Manual capture remains available.
+Linux: install the system PortAudio library (e.g. `sudo apt install libportaudio2` on Debian/Ubuntu) and the Qt platform libraries for your desktop. Manual capture works without global keyboard monitoring. Optional X11 hotkeys can be installed separately in the Relay environment with `python -m pip install '.[linux-hotkeys]'`; this may require native build tools and Linux headers. Wayland usually restricts global hotkeys.
 
 Choose **base.en** and click **Install model**. This explicit action downloads the English speech weights (roughly 148 MB for base.en). Tiny is lighter, small/medium trade speed and memory for recognition quality. After installation, recognition runs on the CPU from local files. The desktop starts with optional global keyboard monitoring and automatic insertion disabled on a fresh installation.
 
