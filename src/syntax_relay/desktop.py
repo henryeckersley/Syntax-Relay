@@ -86,7 +86,7 @@ class Window(QMainWindow):
     def __init__(self):
         super().__init__(); self.setWindowTitle('Syntax Relay'); self.setWindowIcon(icon()); self.resize(1000,680); self.setMinimumSize(680,520)
         self.settings=Settings.load(settings_path()); self.recorder=Recorder(); self.recognizer=Recognizer(); self.pool=ThreadPoolExecutor(max_workers=1,thread_name_prefix='relay'); self.events=Events(); self.events.start.connect(self.global_start); self.events.stop.connect(self.global_stop); self.events.done.connect(self.completed)
-        self.state='idle'; self.generation=0; self.listener=None; self.origin=None; self.from_hotkey=False; self.overflow=False; self.closing=False; self.seconds=0; self.hud=RecordingHUD(); self.output_dirty=False; self.writing_output=False
+        self.state='idle'; self.generation=0; self.listener=None; self.origin=None; self.from_hotkey=False; self.overflow=False; self.closing=False; self.seconds=0; self.hud=RecordingHUD(); self.output_dirty=False; self.writing_output=False; self.retry_audio=None
         root=QWidget(); root.setObjectName('workspace'); self.setCentralWidget(root); layout=QVBoxLayout(root); layout.setContentsMargins(24,20,24,18); layout.setSpacing(11)
         top=QHBoxLayout(); brand_icon=QLabel(); brand_icon.setPixmap(icon().pixmap(38,38)); top.addWidget(brand_icon); title=QLabel('Syntax Relay'); title.setObjectName('brand'); top.addWidget(title); top.addStretch(); local=QLabel('On-device recognition'); local.setObjectName('eyebrow'); top.addWidget(local); layout.addLayout(top)
         sub=QLabel('Dictate code directly. Review the result, then paste into your editor.'); sub.setObjectName('muted'); layout.addWidget(sub)
@@ -113,7 +113,7 @@ class Window(QMainWindow):
         self.mode.currentIndexChanged.connect(self.preference_changed); self.model.currentTextChanged.connect(self.model_changed); self.indent.valueChanged.connect(self.preference_changed); self.vocab.editingFinished.connect(self.preference_changed); self.output.textChanged.connect(self.validate)
         file_menu=self.menuBar().addMenu('File'); file_menu.addAction('Open audio…',self.open_file); file_menu.addAction('Clear workspace',self.clear_text); file_menu.addSeparator(); file_menu.addAction('Quit Syntax Relay',self.quit)
         edit_menu=self.menuBar().addMenu('Edit'); edit_menu.addAction('Copy code',self.copy_output); edit_menu.addAction('Rebuild code',self.reformat)
-        voice_menu=self.menuBar().addMenu('Dictation'); voice_menu.addAction('Start / stop dictation',self.toggle); voice_menu.addAction('Cancel',self.abort); voice_menu.addAction('Settings…',lambda:self.advanced_button.setChecked(not self.advanced_button.isChecked()))
+        voice_menu=self.menuBar().addMenu('Dictation'); voice_menu.addAction('Start / stop dictation',self.toggle); voice_menu.addAction('Cancel',self.abort); voice_menu.addAction('Retry last recording',self.retry_transcription); voice_menu.addAction('Settings…',lambda:self.advanced_button.setChecked(not self.advanced_button.isChecked()))
         self.update_controls(); self.ready_message()
         if self.settings.global_hotkey: self.hotkey.setChecked(True)
         if installed(self.model.currentText()): self.preload()
@@ -164,6 +164,7 @@ class Window(QMainWindow):
     def preload(self):
         name=self.model.currentText(); self.message('Loading local speech model…'); self.submit('loading',lambda:self.recognizer.load(name))
     def download(self):
+        if self.state!='idle': return
         name=self.model.currentText(); self.message('Downloading model from Hugging Face…'); self.submit('installing',lambda:install_model(name))
     def global_start(self):
         if not self.closing and self.state=='idle': self.begin(True)
@@ -180,7 +181,7 @@ class Window(QMainWindow):
         if hotkey:
             try: self.origin=foreground()
             except Exception: pass
-        self.from_hotkey=hotkey; self.overflow=False
+        self.from_hotkey=hotkey; self.overflow=False; self.retry_audio=None
         try: self.recorder.start(self.device.currentData())
         except Exception: self.message('Microphone unavailable. Check permissions and the default input device.'); return
         self.state='recording'; self.record_started=time.monotonic(); self.seconds=0; self.update_controls(); self.timer.start(); self.message('Listening · pause between statements.');
@@ -195,12 +196,17 @@ class Window(QMainWindow):
         try: audio,self.overflow=self.recorder.stop()
         except Exception: self.state='idle'; self.update_controls(); self.hud.hide(); self.message('Recording could not be finalized. Try again.'); return
         if audio is None or self.overflow: self.state='idle'; self.update_controls(); self.hud.hide(); self.message('Audio capture was interrupted. Please record again.'); return
-        name=self.model.currentText(); mode=self.mode.currentData(); vocab=self.vocab.text(); self.message('Transcribing on this device…'); self.submit('processing',lambda:self.recognizer.transcribe(audio,name,mode,vocab))
+        self.retry_audio=audio; self.retry_transcription()
+    def retry_transcription(self):
+        if self.state not in ('idle','recording') or self.retry_audio is None:return
+        audio=self.retry_audio; name=self.model.currentText(); mode=self.mode.currentData(); vocab=self.vocab.text()
+        self.message('Transcribing on this device…'); self.submit('processing',lambda:self.recognizer.transcribe(audio,name,mode,vocab))
     def open_file(self):
+        if self.state!='idle': return
         if not installed(self.model.currentText()): self.message('Install a speech model first.'); return
         path,_=QFileDialog.getOpenFileName(self,'Open local audio',filter='Audio (*.wav *.mp3 *.m4a *.flac *.ogg *.opus *.aac);;All files (*)')
         if not path: return
-        self.origin=None; self.from_hotkey=False; name=self.model.currentText(); mode=self.mode.currentData(); vocab=self.vocab.text()
+        self.origin=None; self.from_hotkey=False; self.retry_audio=None; name=self.model.currentText(); mode=self.mode.currentData(); vocab=self.vocab.text()
         def task():
             from .file_audio import read_audio
             p=Path(path)
@@ -218,11 +224,12 @@ class Window(QMainWindow):
     def completed(self,generation,kind,value,error):
         if generation!=self.generation or self.closing: return
         discarded=self.state=='discarding'; self.state='idle'; self.hud.hide(); self.update_controls()
-        if discarded: self.message('Result discarded.'); return
+        if discarded: self.retry_audio=None; self.message('Result discarded.'); return
         if error: self.message(f'{kind.capitalize()} failed ({error}). Check model files, microphone permissions, and setup instructions.'); return
         if kind=='installing': self.message('Model installed.'); self.preload(); return
         if kind=='loading': self.ready_message(); return
-        if not value: self.message('No speech detected.'); return
+        if not value: self.message('No speech detected. Retry the last recording from Dictation, or check the microphone.'); return
+        self.retry_audio=None
         if self.output_dirty:
             self.raw.setPlainText(value); self.message('New transcript ready. Your edited code is preserved; choose Rebuild code to replace it.'); return
         self.raw.setPlainText(value); result=self.reformat()
@@ -252,6 +259,7 @@ class Window(QMainWindow):
     def preview(self):
         if self.state=='idle' and not self.output_dirty:self.reformat()
     def reformat(self):
+        if self.state!='idle': return None
         self.preview_timer.stop()
         try: result=(format_natural(self.raw.toPlainText(),indent_width=self.indent.value()) if self.mode.currentData()=='python' else transform(self.raw.toPlainText(),'python' if self.mode.currentData()=='python-strict' else self.mode.currentData(),indent_width=self.indent.value()))
         except ValueError as exc: self.message(str(exc)); return None
@@ -264,7 +272,9 @@ class Window(QMainWindow):
     def copy_output(self):
         text=self.output.toPlainText()
         if text: QApplication.clipboard().setText(text); self.message('Copied to clipboard.')
-    def clear_text(self): self.raw.clear(); self.writing_output=True; self.output.clear(); self.writing_output=False; self.output_dirty=False; self.message('Workspace cleared.')
+    def clear_text(self):
+        if self.state!='idle': return
+        self.retry_audio=None; self.raw.clear(); self.writing_output=True; self.output.clear(); self.writing_output=False; self.output_dirty=False; self.message('Workspace cleared.')
     def closeEvent(self,event):
         if self.tray and not self.closing: self.hide(); event.ignore()
         else: self.quit(); event.accept()
