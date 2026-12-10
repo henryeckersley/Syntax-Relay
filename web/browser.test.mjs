@@ -16,6 +16,12 @@ for(const [name,engine] of Object.entries(engines)){
   assert.equal(await page.locator("#output").inputValue(),"snake case user name end literal equals string literal Ada Lovelace end literal");
   await page.locator("#clear").click();assert.equal(await page.locator("#output").inputValue(),"");
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true);
+  await page.evaluate(async()=>{if("serviceWorker" in navigator)await navigator.serviceWorker.ready;});
+  await page.context().setOffline(true);
+  await page.reload();
+  await page.locator("#example").click();
+  assert.equal(await page.locator("#output").inputValue(),"def square(x):\n    return x * x");
+  await page.context().setOffline(false);
   assert.deepEqual(errors,[]);
   console.log(name+": responsive workspace and formatting passed");
  }finally{await browser.close();}
