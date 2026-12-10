@@ -35,8 +35,8 @@ def main(argv=None):
             if not p.is_file() or p.stat().st_size>100*1024*1024: raise ValueError('Use a local audio file under 100 MB.')
             # Decode is bounded by duration using PyAV frames, not a whole-file allocation.
             from .file_audio import read_audio
-            source=Recognizer().transcribe(read_audio(p),args.model,args.mode)
-            result=interpret(source,allow_ai=True) if args.mode=='python' else transform(source,args.mode)
+            source=Recognizer().transcribe_best(read_audio(p),args.model,args.mode)
+            result=interpret(source,allow_ai=True,speech=True) if args.mode=='python' else transform(source,args.mode)
         print(result.text)
         for w in result.warnings: print(w,file=sys.stderr)
         if (getattr(args,'check',False) or getattr(args,'check_module',False)) and args.mode=='python':

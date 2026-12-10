@@ -305,8 +305,8 @@ class Relay(NSObject):
 
     @objc.python_method
     def process_audio(self,audio,name,mode,vocab):
-        raw=self.recognizer.transcribe(audio,name,mode,vocab)
-        result=interpret(raw,indent_width=self.settings.indent,allow_ai=True) if raw and mode=="python" else None
+        raw=self.recognizer.transcribe_best(audio,name,mode,vocab)
+        result=interpret(raw,indent_width=self.settings.indent,allow_ai=True,speech=True) if raw and mode=="python" else None
         return raw,result
 
     @objc.python_method
@@ -365,8 +365,8 @@ class Relay(NSObject):
                     if self.recognizer.last_diagnostics:self.say("Review: "+self.recognizer.last_diagnostics[0])
                     if self.hot and self.settings.insert_after and not self.warnings and self.code and insert(self.insertion_target,self.code):
                         self.say("Inserted into the original editor.");self.show_hud("Inserted",1.4)
-                    elif self.hot and (self.settings.copy_after or self.settings.insert_after) and not self.warnings and self.code:
-                        self.copyAction_(None);self.show_hud("Copied · ⌘ V",2)
+                    elif self.hot and (self.settings.copy_after or self.settings.insert_after) and self.code and (self.settings.mode not in ("python","python-strict") or check_python_module(self.code) is None):
+                        self.copyAction_(None);self.show_hud("Copied · review" if self.warnings else "Copied · ⌘ V",2.5)
                     else:
                         self.show_hud("Review needed" if self.warnings else "Code ready",3)
 
@@ -393,6 +393,11 @@ class Relay(NSObject):
         self.showAction_(None)
         name=recommended_model()
         if name==self.settings.model:
+            if name=="parakeet" and not installed("turbo"):
+                alert=A.NSAlert.alloc().init();alert.setMessageText_("Add a second speech engine?");alert.setInformativeText_("Keep fast Parakeet for ordinary speech and use Whisper Turbo for uncertain technical words. Requires an additional local model download. Audio stays on your Mac.");alert.addButtonWithTitle_("Download");alert.addButtonWithTitle_("Not now")
+                if alert.runModal()==A.NSAlertFirstButtonReturn:
+                    self.pending_model="parakeet";generation=self.generation+1;self.submit("installing",lambda:install_model("turbo",progress=lambda n,t:self.events.put(("progress",generation,n,t))))
+                return
             self.say("Already using the recommended voice engine. Advanced alternatives are in Settings.");return
         if installed(name):
             self.settings.model=name;self.save();self.submit("loading",lambda:self.recognizer.load(name))

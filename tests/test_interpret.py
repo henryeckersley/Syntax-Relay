@@ -22,3 +22,22 @@ def test_archive_traversal_rejected(tmp_path):
     p=tmp_path/"bad.zip"
     with zipfile.ZipFile(p,"w") as z:z.writestr("../outside","bad")
     with pytest.raises(ValueError):safe_unpack(p,tmp_path/"runtime")
+
+
+def test_asr_case_is_not_applied_to_manual_code():
+    assert interpret("X equals 5 print X",speech=True).text=="x = 5\nprint(x)"
+    assert interpret("X = 5").text=="X = 5"
+    assert interpret("capital X equals five",speech=True).text=="X = 5"
+    assert interpret("message equals quote X unquote",speech=True).text=='message = "X"'
+
+def test_second_engine_never_substitutes_unrelated_code():
+    from syntax_relay.interpret import choose_transcript
+    raw,notes=choose_transcript("def square open parenthesis x return x times x","print hello")
+    assert raw.startswith("def square")
+    assert notes
+
+def test_second_engine_disagreement_requires_review():
+    from syntax_relay.interpret import choose_transcript
+    raw,notes=choose_transcript("x equals five print x","x equals six print x")
+    assert raw=="x equals five print x"
+    assert notes

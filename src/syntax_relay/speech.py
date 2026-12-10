@@ -236,6 +236,25 @@ class Recognizer:
         threads=max(1,min(8,available-1))
         self._model=WhisperModel(str(model_path(name)),device='cpu',compute_type=compute_type,local_files_only=True,cpu_threads=threads)
         self._name=name
+    def transcribe_best(self,audio,name='small.en',mode='python',vocabulary=''):
+        raw=self.transcribe(audio,name,mode,vocabulary)
+        if name!='parakeet' or mode!='python' or not raw or not installed('turbo') or len(audio)>RATE*25:return raw
+        from .interpret import interpret,choose_transcript
+        from .grammar import check_python_module
+        # A second model is used only where structure or technical identifiers
+        # suggest uncertainty. It is never downloaded without consent.
+        parsed=interpret(raw,speech=True)
+        if not (parsed.warnings or check_python_module(parsed.text) or re.search(r"\b(?:index|subscript|underscore)\b",raw,re.I)):return raw
+        diagnostics=self.last_diagnostics
+        try:
+            secondary=Recognizer().transcribe(audio,'turbo',mode,vocabulary)
+            selected,notes=choose_transcript(raw,secondary)
+            self.last_diagnostics=tuple(dict.fromkeys((*diagnostics,*notes)))
+            return selected
+        except (OSError,ValueError,RuntimeError,ImportError):
+            self.last_diagnostics=tuple(dict.fromkeys((*diagnostics,"Second voice engine unavailable; review the transcript.")))
+            return raw
+
     def transcribe(self,audio,name='small.en',mode='text',vocabulary=''):
         import numpy as np
         self.last_diagnostics=()

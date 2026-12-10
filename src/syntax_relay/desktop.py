@@ -9,8 +9,9 @@ from pathlib import Path
 from PySide6.QtCore import Qt, Signal, QObject, QTimer, QSize, QVariantAnimation, QEasingCurve
 from PySide6.QtGui import QFont, QIcon, QPixmap, QPainter, QColor, QPen, QPainterPath, QCursor, QShortcut, QKeySequence, QSyntaxHighlighter, QTextCharFormat, QPalette, QFontDatabase
 from PySide6.QtWidgets import (QApplication,QMainWindow,QWidget,QVBoxLayout,QHBoxLayout,QLabel,QPushButton,QComboBox,QPlainTextEdit,QCheckBox,QLineEdit,QSpinBox,QProgressBar,QSystemTrayIcon,QMenu,QFileDialog,QMessageBox,QSplitter,QFrame,QDialog,QFormLayout,QDialogButtonBox)
-from .grammar import transform,check_python,MAX_INPUT
+from .grammar import transform,check_python,check_python_module,MAX_INPUT,Result
 from .natural import format_natural
+from .interpret import interpret
 from .speech import Recorder,Recognizer,MODELS,installed,install_model,MAX_SECONDS,model_size
 from .settings import Settings,settings_path
 from .hotkey import listen, SHORTCUTS, shortcut_label
@@ -113,7 +114,7 @@ class Window(QMainWindow):
         self.mode.currentIndexChanged.connect(self.preference_changed); self.model.currentTextChanged.connect(self.model_changed); self.indent.valueChanged.connect(self.preference_changed); self.vocab.editingFinished.connect(self.preference_changed); self.output.textChanged.connect(self.validate)
         file_menu=self.menuBar().addMenu('File'); file_menu.addAction('Open audio…',self.open_file); file_menu.addAction('Clear workspace',self.clear_text); file_menu.addSeparator(); file_menu.addAction('Quit Syntax Relay',self.quit)
         edit_menu=self.menuBar().addMenu('Edit'); edit_menu.addAction('Copy code',self.copy_output); edit_menu.addAction('Rebuild code',self.reformat)
-        voice_menu=self.menuBar().addMenu('Dictation'); voice_menu.addAction('Start / stop dictation',self.toggle); voice_menu.addAction('Cancel',self.abort); voice_menu.addAction('Retry last recording',self.retry_transcription); voice_menu.addAction('Settings…',self.show_settings)
+        voice_menu=self.menuBar().addMenu('Dictation'); voice_menu.addAction('Start / stop dictation',self.toggle); voice_menu.addAction('Cancel',self.abort); voice_menu.addAction('Retry last recording',self.retry_transcription); voice_menu.addAction('Improve code understanding…',self.install_ai); voice_menu.addAction('Settings…',self.show_settings)
         self.update_controls(); self.ready_message()
         if self.settings.global_hotkey: self.hotkey.setChecked(True)
         if installed(self.model.currentText()): self.preload()
@@ -141,7 +142,7 @@ class Window(QMainWindow):
         for w in (self.mode,self.model,self.install,self.file,self.format,self.clear,self.source_button,self.indent,self.vocab,self.device,self.refresh_devices): w.setEnabled(idle)
         self.record.setEnabled(recording or idle)
         self.record.setText('Stop recording' if recording else 'Downloading voice…' if self.state=='installing' else 'Loading voice…' if self.state=='loading' else 'Transcribing…' if self.state in ('processing','discarding') else 'Start dictation' if installed(self.model.currentText()) else 'Set up voice')
-        self.raw.setReadOnly(not idle); self.output.setReadOnly(not idle); self.cancel.setEnabled(recording or self.state=='processing'); self.install.setText('Installed' if installed(self.model.currentText()) else 'Install model'); self.install.setEnabled(idle and not installed(self.model.currentText())); self.setup_progress.setVisible(self.state in ('installing','loading','processing')); self.hotkey_behavior.setEnabled(idle); self.hotkey.setEnabled(idle);self.chord.setEnabled(idle)
+        self.raw.setReadOnly(not idle); self.output.setReadOnly(not idle); self.cancel.setEnabled(recording or self.state=='processing'); self.install.setText('Installed' if installed(self.model.currentText()) else 'Install model'); self.install.setEnabled(idle and not installed(self.model.currentText())); self.setup_progress.setVisible(self.state in ('installing','installing-ai','loading','processing')); self.hotkey_behavior.setEnabled(idle); self.hotkey.setEnabled(idle);self.chord.setEnabled(idle)
     def model_changed(self,*_):
         self.preference_changed()
         if self.state=='idle' and installed(self.model.currentText()): self.preload()
@@ -227,10 +228,21 @@ class Window(QMainWindow):
         except Exception: self.state='idle'; self.update_controls(); self.hud.hide(); self.message('Recording could not be finalized. Try again.'); return
         if audio is None or self.overflow: self.state='idle'; self.update_controls(); self.hud.hide(); self.message('Audio capture was interrupted. Please record again.'); return
         self.retry_audio=audio; self.retry_transcription()
+    def process_audio(self,audio,name,mode,vocab):
+        raw=self.recognizer.transcribe_best(audio,name,mode,vocab)
+        return raw,interpret(raw,indent_width=self.settings.indent,allow_ai=True,speech=True) if raw and mode=='python' else None
+    def install_ai(self):
+        if self.state!='idle':return
+        from . import local_ai
+        if local_ai.ready():self.message('Local AI interpreter is ready.');return
+        if not local_ai.target():self.message('Local AI is unavailable on this processor.');return
+        answer=QMessageBox.question(self,'Improve code understanding','Download the 1.12 GB local Qwen Coder model and checksum-verified llama.cpp runtime? Audio and text remain on this computer.',QMessageBox.StandardButton.Yes|QMessageBox.StandardButton.Cancel)
+        if answer!=QMessageBox.StandardButton.Yes:return
+        self.submit('installing-ai',local_ai.install);self.message('Downloading local code interpreter…')
     def retry_transcription(self):
         if self.state not in ('idle','recording') or self.retry_audio is None:return
         audio=self.retry_audio; name=self.model.currentText(); mode=self.mode.currentData(); vocab=self.vocab.text()
-        self.message('Transcribing on this device…'); self.submit('processing',lambda:self.recognizer.transcribe(audio,name,mode,vocab))
+        self.message('Transcribing on this device…'); self.submit('processing',lambda:self.process_audio(audio,name,mode,vocab))
     def open_file(self):
         if self.state!='idle': return
         if not installed(self.model.currentText()): self.message('Install a speech model first.'); return
@@ -241,7 +253,7 @@ class Window(QMainWindow):
             from .file_audio import read_audio
             p=Path(path)
             if not p.is_file() or p.stat().st_size>100*1024*1024: raise ValueError('Audio file too large')
-            return self.recognizer.transcribe(read_audio(p),name,mode,vocab)
+            return self.process_audio(read_audio(p),name,mode,vocab)
         self.message('Transcribing local audio…'); self.submit('processing',task)
     def abort(self):
         if self.state=='recording':
@@ -261,6 +273,9 @@ class Window(QMainWindow):
             return
         if kind=='installing': self.message('Model installed.'); self.preload(); return
         if kind=='loading': self.ready_message(); return
+        if kind=='installing-ai':self.message('Local AI interpreter ready.');return
+        prepared=None
+        if isinstance(value,tuple):value,prepared=value
         if not value:
             self.message('No speech detected. Retry the last recording from Dictation, or check the microphone.')
             if self.from_hotkey:self.hud.display('No speech detected',2000)
@@ -269,7 +284,7 @@ class Window(QMainWindow):
             self.raw.setPlainText(value); self.message('New transcript ready. Your edited code is preserved; choose Rebuild code to replace it.');
             if self.from_hotkey:self.hud.display('Review in Relay',2200)
             return
-        self.raw.setPlainText(value); result=self.reformat()
+        self.raw.setPlainText(value); result=self.reformat(prepared)
         diagnostics=self.recognizer.last_diagnostics
         if diagnostics:self.message("Review: "+diagnostics[0])
         if result is not None and self.settings.auto_paste and self.mode.currentData()!='python' and self.from_hotkey and not result.warnings and not diagnostics and (self.mode.currentData() not in ('python','python-strict') or check_python(result.text) is None) and result.text and all(c.isprintable() for c in result.text) and len(result.text)<=2000:
@@ -278,8 +293,8 @@ class Window(QMainWindow):
                     QApplication.clipboard().setText(result.text)
                     if foreground()==self.origin: send_paste(); self.message('Paste shortcut sent; verify the result in your editor.'); return
             except Exception: pass
-        if result is not None and self.from_hotkey and self.auto_copy.isChecked() and result.text and not result.warnings and (self.mode.currentData() not in ('python','python-strict') or check_python(result.text) is None):
-            QApplication.clipboard().setText(result.text); self.message('Output copied. Review before pasting.'); self.hud.display('Copied · ready to paste',1600); return
+        if result is not None and self.from_hotkey and self.auto_copy.isChecked() and result.text and (self.mode.currentData() not in ('python','python-strict') or check_python_module(result.text) is None):
+            QApplication.clipboard().setText(result.text); self.message('Output copied. Review before pasting.'); self.hud.display('Copied · review' if result.warnings or diagnostics else 'Copied · ready to paste',1600); return
         if not diagnostics and (not result or not result.warnings): self.message('Transcription ready. Review or copy the output.')
         if self.from_hotkey:self.hud.display('Review in Relay',2200)
     def list_devices(self):
@@ -297,10 +312,10 @@ class Window(QMainWindow):
         if not self.writing_output:self.output_dirty=True
     def preview(self):
         if self.state=='idle' and not self.output_dirty:self.reformat()
-    def reformat(self):
+    def reformat(self,prepared=None):
         if self.state!='idle': return None
         self.preview_timer.stop()
-        try: result=(format_natural(self.raw.toPlainText(),indent_width=self.indent.value()) if self.mode.currentData()=='python' else transform(self.raw.toPlainText(),'python' if self.mode.currentData()=='python-strict' else self.mode.currentData(),indent_width=self.indent.value()))
+        try: result=(prepared if isinstance(prepared,Result) else interpret(self.raw.toPlainText(),indent_width=self.indent.value()) if self.mode.currentData()=='python' else transform(self.raw.toPlainText(),'python' if self.mode.currentData()=='python-strict' else self.mode.currentData(),indent_width=self.indent.value()))
         except ValueError as exc: self.message(str(exc)); return None
         self.writing_output=True; self.output.setPlainText(result.text); self.writing_output=False; self.output_dirty=False; self.validate()
         self.message(' · '.join(result.warnings) if result.warnings else 'Output ready.'); return result

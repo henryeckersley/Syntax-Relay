@@ -58,7 +58,7 @@ def main():
                 audio=synthesize(directory,phrases,voice,speed,paused)
                 start=time.monotonic()
                 raw=rec.transcribe(audio,args.model,"python")
-                result=interpret(raw)
+                result=interpret(raw,speech=True)
                 ok=equivalent(result.text,expected)
                 entry={"case":label,"voice":voice,"pauses":paused,"audio_seconds":round(len(audio)/RATE,2),"inference_seconds":round(time.monotonic()-start,2),"raw":raw,"code":result.text,"expected":expected,"warnings":list(result.warnings),"exact_ast":ok}
                 reports.append(entry)

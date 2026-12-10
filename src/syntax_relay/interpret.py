@@ -40,19 +40,43 @@ def _normalize(source):
             match=re.search(r"(?<![.\w])(?:hashtag|hash tag|inline comment)\b\s*:?\s*(.*)$",line,re.I)
             if match:
                 prefix=line[:match.start()].rstrip(" ,.")
-                if prefix:lines.append(prefix)
-                lines.append("comment text "+match[1]+" end literal")
+                lines.append((prefix+" " if prefix else "")+"comment text "+match[1]+" end literal")
                 changes.append("Interpreted an explicit spoken comment marker.")
             else:lines.append(line)
         protected="\n".join(lines)
     for key,value in values.items():protected=protected.replace(key,value)
     return protected,changes
 
+def _speech_case(source):
+    """Case is not audible unless explicitly spoken.
+
+    Use normal Python lower-case single-letter names; retain multi-letter
+    capitals, spelled acronyms, quoted strings and explicit naming scopes.
+    Do not apply this to a user's manually typed source.
+    """
+    protected,values,_=_protect(source)
+    # A recognizer sometimes title-cases an entire sentence. Recover the
+    # ordinary case for that run, rather than lowercasing arbitrary names.
+    protected=re.sub(r"\b(?:[A-Z][a-z]+\s+){3,}[A-Z][a-z]+\b",lambda m:m[0].lower(),protected)
+    spelled={}
+    def hold(m):
+        key=f"RelaySpelled{len(spelled)}Z";spelled[key]=m[0];return key
+    protected=re.sub(r"\b[A-Z](?:[\s-]+[A-Z]){1,}\b",hold,protected)
+    def capital(m):
+        key=f"RelaySpelled{len(spelled)}Z";spelled[key]=m[1].upper();return key
+    protected=re.sub(r"\b(?:capital|uppercase)\s+([A-Za-z])\b",capital,protected,flags=re.I)
+    protected=re.sub(r"\b[A-Z]\b",lambda m:m[0].lower(),protected)
+    for key,value in spelled.items():protected=protected.replace(key,value)
+    for key,value in values.items():protected=protected.replace(key,value)
+    return protected
+
 def _valid(value):
     return bool(value.strip()) and check_python_module(value) is None
 
-def interpret(source,*,indent_width=4,allow_ai=False):
+def interpret(source,*,indent_width=4,allow_ai=False,speech=False):
     if len(source)>MAX_INPUT:raise ValueError("Transcript too long")
+    original=source
+    if speech:source=_speech_case(source)
     base=format_natural(source,indent_width=indent_width)
     normalized,notes=_normalize(source)
     if notes and normalized!=source:
@@ -61,14 +85,14 @@ def interpret(source,*,indent_width=4,allow_ai=False):
             base=Result(alt.text,tuple(dict.fromkeys((*alt.warnings,*notes))))
     if allow_ai and (not _valid(base.text) or base.warnings):
         from .local_ai import suggest
-        try:suggestion=suggest(source,base.text)
+        # The structural candidate provides context for likely phonetic code words.
+        try:suggestion=suggest(normalized,base.text)
         except (OSError,ValueError,RuntimeError,KeyError):suggestion=None
         if suggestion and _valid(suggestion):
             if _valid(base.text):
-                try:
-                    same=ast.dump(ast.parse(base.text))==ast.dump(ast.parse(suggestion))
-                except (SyntaxError,ValueError):same=False
-                if same:return base
+                # Do not replace complete valid code with a model guess. Users may
+                # edit the transcript to request a different interpretation.
+                return base
             a=re.findall(r"[A-Za-z_]\w*|\d+",base.text.casefold())
             b=re.findall(r"[A-Za-z_]\w*|\d+",suggestion.casefold())
             if a and b and difflib.SequenceMatcher(a=a,b=b,autojunk=False).ratio()>=.40 and len(b)<=max(30,len(a)*2):
@@ -77,3 +101,22 @@ def interpret(source,*,indent_width=4,allow_ai=False):
         error=check_python_module(base.text)
         return Result(base.text,tuple(dict.fromkeys((*base.warnings,"Review Python: "+str(error)))))
     return base
+
+
+def choose_transcript(primary,secondary):
+    """Compare independent ASR hypotheses; never invent missing words."""
+    first=interpret(primary,speech=True)
+    second=interpret(secondary,speech=True)
+    if not secondary.strip():return primary,()
+    if first.text==second.text:return primary,()
+    a=re.findall(r"[A-Za-z_]\w*|\d+",primary.casefold())
+    b=re.findall(r"[A-Za-z_]\w*|\d+",secondary.casefold())
+    if not a or not b:return primary,()
+    agreement=difflib.SequenceMatcher(a=a,b=b,autojunk=False).ratio()
+    if agreement<.55:return primary,("Speech engines disagreed; review the original transcript.",)
+    if not _valid(first.text) and _valid(second.text):
+        return secondary,("Second speech engine recovered syntax; verify the recognized identifiers.",)
+    if _valid(first.text) and _valid(second.text):
+        # A legal AST doesn't prove the words were heard correctly.
+        return primary,("Speech engines disagreed on valid code; verify the identifiers.",)
+    return primary,("Speech engines disagree; review the transcript.",)
