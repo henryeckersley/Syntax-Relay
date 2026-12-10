@@ -15,7 +15,7 @@ def run(args,**kwargs):
 def main():
     command=[sys.executable,"-m","PyInstaller","--clean","--noconfirm","--onedir","--name","SyntaxRelay","--noupx",
         "--paths",str(ROOT/"src"),"--collect-all","faster_whisper","--collect-all","ctranslate2","--collect-all","onnxruntime",
-        "--collect-all","av","--collect-data","_sounddevice_data","--hidden-import","sounddevice"]
+        "--collect-all","sherpa_onnx","--collect-all","av","--collect-data","_sounddevice_data","--hidden-import","sounddevice"]
     if sys.platform=="darwin":
         command+=["--windowed","--osx-bundle-identifier","org.syntaxrelay.desktop","--hidden-import","pynput.keyboard._darwin","--hidden-import","pynput._util.darwin"]
     elif sys.platform=="win32":

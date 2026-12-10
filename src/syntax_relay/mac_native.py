@@ -9,7 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 import objc
 import AppKit as A
 from Foundation import NSObject, NSTimer, NSMakeRect, NSMakeSize, NSURL, NSAttributedString
-from .speech import Recorder, Recognizer, MODELS, installed, install_model, MAX_SECONDS
+from .speech import Recorder, Recognizer, MODELS, installed, install_model, MAX_SECONDS, recommended_model, model_size
 from .settings import Settings, settings_path
 from .natural import format_natural
 from .grammar import transform, check_python_module
@@ -108,6 +108,7 @@ class Relay(NSObject):
     @objc.python_method
     def setup(self,path=None):
         self.path=path or settings_path();self.settings=Settings.load(self.path)
+        if not self.path.exists():self.settings.model=recommended_model()
         if not self.settings.mac_island_v2:
             if self.settings.shortcut=="ctrl-alt-space":self.settings.shortcut="f8"
             self.settings.mac_island_v2=True
@@ -213,7 +214,7 @@ class Relay(NSObject):
         image=A.NSImage.imageWithSystemSymbolName_accessibilityDescription_("waveform","Relay")
         image.setTemplate_(True);self.item.button().setImage_(image)
         menu=A.NSMenu.alloc().initWithTitle_("Relay")
-        for title,sel in [("Open Relay","showAction:"),("Start / stop dictation","recordAction:"),("Cancel","cancelAction:"),("Retry recording","retryAction:"),("Copy latest code","copyAction:"),("Open audio file…","audioAction:"),("Settings…","settingsAction:"),("Quit Relay","quitAction:")]:
+        for title,sel in [("Open Relay","showAction:"),("Start / stop dictation","recordAction:"),("Cancel","cancelAction:"),("Retry recording","retryAction:"),("Improve voice recognition…","upgradeVoiceAction:"),("Copy latest code","copyAction:"),("Open audio file…","audioAction:"),("Settings…","settingsAction:"),("Quit Relay","quitAction:")]:
             m=menu.addItemWithTitle_action_keyEquivalent_(title,sel,"");m.setTarget_(self)
         self.item.setMenu_(menu)
         main=A.NSMenu.alloc().initWithTitle_("Main");app=A.NSMenuItem.alloc().init();main.addItem_(app)
@@ -264,8 +265,8 @@ class Relay(NSObject):
     @objc.python_method
     def setup_voice(self):
         a=A.NSAlert.alloc().init();a.setMessageText_("Download local voice model?")
-        sizes={"tiny.en":"75 MB","base.en":"150 MB","small.en":"470 MB","medium.en":"1.5 GB"}
-        a.setInformativeText_(f"Relay will download about {sizes[self.settings.model]} from Hugging Face. Audio stays on this computer. No subscription or account.")
+        size=model_size(self.settings.model)
+        a.setInformativeText_(f"Relay will download {size} from Hugging Face. Audio stays on this computer. No subscription or account.")
         a.addButtonWithTitle_("Download");a.addButtonWithTitle_("Not now")
         if a.runModal()!=A.NSAlertFirstButtonReturn:return
         name=self.settings.model;g=self.generation+1
@@ -358,6 +359,16 @@ class Relay(NSObject):
         if self.state=="recording":self.stop()
         elif self.state=="idle":self.start()
     def retryAction_(self,sender):self.recognize()
+    def upgradeVoiceAction_(self,sender):
+        if self.state!='idle':return
+        self.showAction_(None)
+        name=recommended_model()
+        if name==self.settings.model:name='turbo' if name=='parakeet' else 'parakeet'
+        a=A.NSAlert.alloc().init();a.setMessageText_('Try a different local voice engine?');a.setInformativeText_(f'Relay can download {name} ({model_size(name)}). The current model is kept; you can switch back in Settings. This is a separate recognition engine, not a guaranteed accuracy improvement.');a.addButtonWithTitle_('Continue');a.addButtonWithTitle_('Not now')
+        if a.runModal()!=A.NSAlertFirstButtonReturn:return
+        self.settings.model=name;self.save();self.refresh()
+        if installed(name):self.submit('loading',lambda:self.recognizer.load(name))
+        else:self.setup_voice()
     def cancelAction_(self,sender):
         if self.state=="recording":
             try:self.recorder.stop(discard=True)

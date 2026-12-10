@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 ENV = ROOT / ".venv-relay"
 SUPPORTED = {(3, 11), (3, 12)}
 PROBE = "import json,sys,platform; print(json.dumps([list(sys.version_info[:2]),platform.machine(),sys.executable]))"
-SMOKE = "import numpy, av, ctranslate2, onnxruntime, faster_whisper; from PySide6.QtWidgets import QApplication; from syntax_relay.grammar import transform; assert transform('x equals one','python').text == 'x = 1'"
+SMOKE = "import numpy, av, ctranslate2, onnxruntime, faster_whisper, sherpa_onnx; from PySide6.QtWidgets import QApplication; from syntax_relay.grammar import transform; assert transform('x equals one','python').text == 'x = 1'"
 
 def candidates():
     yield [sys.executable]

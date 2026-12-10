@@ -6,14 +6,48 @@ import threading
 import re
 from pathlib import Path
 
-MODELS = {'tiny.en':'Systran/faster-whisper-tiny.en','base.en':'Systran/faster-whisper-base.en','small.en':'Systran/faster-whisper-small.en','medium.en':'Systran/faster-whisper-medium.en'}
+MODELS = {'tiny.en':'Systran/faster-whisper-tiny.en','base.en':'Systran/faster-whisper-base.en','small.en':'Systran/faster-whisper-small.en','medium.en':'Systran/faster-whisper-medium.en',
+          'parakeet':'csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8',
+          'turbo':'deepdml/faster-whisper-large-v3-turbo-ct2'}
 REVISIONS = {
     'tiny.en':'0d3d19a32d3338f10357c0889762bd8d64bbdeba',
     'base.en':'3d3d5dee26484f91867d81cb899cfcf72b96be6c',
     'small.en':'d1d751a5f8271d482d14ca55d9e2deeebbae577f',
     'medium.en':'a29b04bd15381511a9af671baec01072039215e3',
+    'parakeet':'84b478d541cdbf0c296a7ab5f1e20a6f8f998114',
+    'turbo':'4df90f75321148c3a29a9e2351b7ddf8f5b115a8',
 }
 MODEL_FILES = ('config.json','model.bin','tokenizer.json','vocabulary.txt')
+PARAKEET_FILES=('encoder.int8.onnx','decoder.int8.onnx','joiner.int8.onnx','tokens.txt')
+
+def model_files(name):
+    if name=='parakeet':return PARAKEET_FILES
+    if name=='turbo':return ('config.json','model.bin','tokenizer.json','vocabulary.json','preprocessor_config.json')
+    return MODEL_FILES
+
+def model_size(name):
+    return {'tiny.en':'75 MB','base.en':'150 MB','small.en':'470 MB','medium.en':'1.5 GB','parakeet':'about 700 MB','turbo':'about 1.6 GB'}.get(name,'several hundred MB')
+
+def recommended_model():
+    """Choose a viable initial download. Never silently download another model."""
+    import importlib.util
+    try:
+        if os.name=='posix':
+            if hasattr(os,'sysconf') and 'SC_PHYS_PAGES' in os.sysconf_names:
+                ram=os.sysconf('SC_PHYS_PAGES')*os.sysconf('SC_PAGE_SIZE')
+            else:
+                import subprocess
+                ram=int(subprocess.check_output(['/usr/sbin/sysctl','-n','hw.memsize'],timeout=2))
+        elif os.name=='nt':
+            import ctypes
+            ram=ctypes.c_ulonglong()
+            if not ctypes.windll.kernel32.GetPhysicallyInstalledSystemMemory(ctypes.byref(ram)):raise OSError()
+            ram=ram.value*1024
+        else:ram=0
+    except (OSError,ValueError,KeyError,AttributeError):ram=0
+    if ram>=8*1024**3 and importlib.util.find_spec('sherpa_onnx') is not None:return 'parakeet'
+    return 'small.en' if ram>=4*1024**3 or not ram else 'base.en'
+
 RATE=16000
 MAX_SECONDS=90
 
@@ -29,7 +63,7 @@ def model_path(name: str) -> Path:
 
 def installed(name: str) -> bool:
     root=model_path(name)
-    try: return all((root/f).is_file() and (root/f).stat().st_size>0 for f in MODEL_FILES)
+    try: return all((root/f).is_file() and (root/f).stat().st_size>0 for f in model_files(name))
     except OSError: return False
 
 
@@ -50,7 +84,7 @@ def install_model(name: str, progress=None) -> Path:
             def update(self,n=1):
                 result=super().update(n);self.report();return result
         extra["tqdm_class"]=FileProgress
-    snapshot_download(repo_id=MODELS[name],revision=REVISIONS[name],local_dir=str(root),allow_patterns=list(MODEL_FILES)+['preprocessor_config.json'],token=False,endpoint='https://huggingface.co',**extra)
+    snapshot_download(repo_id=MODELS[name],revision=REVISIONS[name],local_dir=str(root),allow_patterns=list(model_files(name))+['preprocessor_config.json','README.md'],token=False,endpoint='https://huggingface.co',**extra)
     if not installed(name): raise RuntimeError('Model files are incomplete. Retry installation.')
     return root
 
@@ -188,6 +222,11 @@ class Recognizer:
     def load(self,name):
         if self._name==name and self._model is not None: return
         if not installed(name): raise RuntimeError(f'Model {name} is not installed. Use Install model first.')
+        if name=='parakeet':
+            import sherpa_onnx
+            d=model_path(name)
+            self._model=sherpa_onnx.OfflineRecognizer.from_transducer(encoder=str(d/'encoder.int8.onnx'),decoder=str(d/'decoder.int8.onnx'),joiner=str(d/'joiner.int8.onnx'),tokens=str(d/'tokens.txt'),model_type='nemo_transducer',feature_dim=128,num_threads=max(1,min(4,(os.cpu_count() or 2)-1)))
+            self._name=name;return
         from faster_whisper import WhisperModel
         from ctranslate2 import get_supported_compute_types
         compute_type=select_compute_type(get_supported_compute_types('cpu'))
@@ -208,6 +247,23 @@ class Recognizer:
         # Normalize quiet capture with capped gain, without clipping speech.
         peak=float(np.max(np.abs(audio)))
         if 0.003<=peak<0.2: audio=np.clip(audio*min(6.0,0.65/peak),-1,1).astype(np.float32,copy=False)
+        if name=='parakeet':
+            parts=[]
+            for chunk,pause in code_chunks(audio):
+                if len(chunk)>RATE*25:
+                    # Long continuous speech is unreliable with this architecture.
+                    # Do not silently truncate or split a word.
+                    if installed('small.en'):
+                        return self.transcribe(audio,'small.en',mode,vocabulary)
+                    self.last_diagnostics=("Long continuous recording: review the transcript carefully.",)
+                stream=self._model.create_stream()
+                stream.accept_waveform(RATE,np.ascontiguousarray(pad_capture(chunk),dtype=np.float32))
+                self._model.decode_stream(stream)
+                result=stream.result.text.strip()
+                if result:
+                    if parts:parts.append("\n" if pause else " ")
+                    parts.append(result)
+            return "".join(parts).strip()
         # Generic code hints were decoded as hallucinated trailing words on short speech.
         # Only pass vocabulary explicitly entered by the user; never invent a prompt.
         hints=vocabulary[:500].strip()

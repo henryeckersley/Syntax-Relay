@@ -11,7 +11,7 @@ from PySide6.QtGui import QFont, QIcon, QPixmap, QPainter, QColor, QPen, QPainte
 from PySide6.QtWidgets import (QApplication,QMainWindow,QWidget,QVBoxLayout,QHBoxLayout,QLabel,QPushButton,QComboBox,QPlainTextEdit,QCheckBox,QLineEdit,QSpinBox,QProgressBar,QSystemTrayIcon,QMenu,QFileDialog,QMessageBox,QSplitter,QFrame,QDialog,QFormLayout,QDialogButtonBox)
 from .grammar import transform,check_python,MAX_INPUT
 from .natural import format_natural
-from .speech import Recorder,Recognizer,MODELS,installed,install_model,MAX_SECONDS
+from .speech import Recorder,Recognizer,MODELS,installed,install_model,MAX_SECONDS,model_size
 from .settings import Settings,settings_path
 from .hotkey import listen, SHORTCUTS, shortcut_label
 from .overlay import RecordingHUD,reduced_motion
@@ -179,7 +179,7 @@ class Window(QMainWindow):
     def download(self):
         if self.state!='idle': return
         name=self.model.currentText()
-        size={"tiny.en":"about 75 MB","base.en":"about 150 MB","small.en":"about 470 MB","medium.en":"about 1.5 GB"}.get(name,"several hundred MB")
+        size=model_size(name)
         answer=QMessageBox.question(self,"Set up voice",f"Relay needs a local speech model ({name}, {size}). It will download files from Hugging Face into your Relay model folder. Your microphone audio is not uploaded.\n\nDownload now?",QMessageBox.StandardButton.Yes|QMessageBox.StandardButton.Cancel)
         if answer!=QMessageBox.StandardButton.Yes:return
         self.preferences.close();self.setup_progress.setRange(0,0);self.message('Preparing model download…')

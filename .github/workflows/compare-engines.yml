@@ -1,0 +1,38 @@
+name: Voice engine comparison
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/compare-engines.yml'
+      - 'src/syntax_relay/speech.py'
+      - 'src/syntax_relay/interpret.py'
+      - 'qa/voice_quality.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        model: [parakeet, turbo]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install audio and engines
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y espeak-ng
+          python -m pip install --only-binary=:all: '.[speech]'
+      - name: Measure exact code accuracy
+        run: python qa/voice_quality.py --model ${{ matrix.model }} --output quality.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: engine-${{ matrix.model }}
+          path: quality.json
+          if-no-files-found: warn
