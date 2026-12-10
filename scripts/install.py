@@ -102,6 +102,35 @@ def install(bootstrap=False, core=False):
     print("[5/5] Installation checks passed. Relay is ready to open.", flush=True)
     return binary
 
+def install_mac_launcher(binary, applications=None):
+    """Create a source-backed Finder app, not a second installation or runtime."""
+    import plistlib
+    import shlex
+    import tempfile
+    target=(Path(applications) if applications is not None else Path.home()/"Applications")/"Relay.app"
+    target.parent.mkdir(parents=True,exist_ok=True)
+    if target.is_symlink():raise RuntimeError("Relay.app is a symbolic link; leaving it untouched.")
+    if target.exists():
+        try:old=plistlib.loads((target/"Contents"/"Info.plist").read_bytes())
+        except (OSError,ValueError,plistlib.InvalidFileException):old={}
+        if old.get("CFBundleIdentifier")!="org.syntaxrelay.source":
+            raise RuntimeError("Another Relay.app exists in Applications; leaving it untouched.")
+    with tempfile.TemporaryDirectory(dir=target.parent,prefix=".relay-launch-") as t:
+        stage=Path(t)/"Relay.app";contents=stage/"Contents";macos=contents/"MacOS";macos.mkdir(parents=True)
+        # Retain the venv path (resolving its Python symlink would bypass the venv).
+        absolute=Path(binary).absolute()
+        launcher=macos/"Relay"
+        launcher.write_text("#!/bin/sh\ncd "+shlex.quote(str(ROOT))+"\nexec "+shlex.quote(str(absolute))+" -m syntax_relay.cli app\n",encoding="utf-8")
+        launcher.chmod(0o755)
+        info={"CFBundleIdentifier":"org.syntaxrelay.source","CFBundleName":"Relay","CFBundleDisplayName":"Relay","CFBundleExecutable":"Relay","CFBundlePackageType":"APPL","CFBundleVersion":"1","CFBundleShortVersionString":"0.2.0","LSMinimumSystemVersion":"13.0","LSUIElement":True,"NSMicrophoneUsageDescription":"Relay records your microphone only when you explicitly request dictation."}
+        (contents/"Info.plist").write_bytes(plistlib.dumps(info))
+        if target.exists():
+            backup=Path(t)/"previous.app";os.replace(target,backup)
+            try:os.replace(stage,target)
+            except OSError:os.replace(backup,target);raise
+        else:os.replace(stage,target)
+    return target
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bootstrap", action="store_true", help="Provision a private Python 3.12 runtime if necessary")
@@ -118,6 +147,10 @@ def main(argv=None):
             raise RuntimeError("--core installs the formatter, not the desktop application; omit --launch.")
         binary = install(args.bootstrap, core=args.core)
         if args.launch:
+            if sys.platform=="darwin":
+                app=install_mac_launcher(binary)
+                print("Relay is available in your user Applications folder: "+str(app),flush=True)
+                return subprocess.call(["/usr/bin/open",str(app)],cwd=str(ROOT))
             return subprocess.call([str(binary), "-m", "syntax_relay.cli", "app"], cwd=str(ROOT))
         print("Launch using: " + str(binary) + (" -m syntax_relay.cli format --help" if args.core else " -m syntax_relay.cli app"))
         return 0

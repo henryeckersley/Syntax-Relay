@@ -27,7 +27,7 @@ jobs:
       - name: Assert visible island foreground and transparent corners
         run: |
           python -m pip install pillow
-          python -c "from PIL import Image; im=Image.open('native-visuals/overlay-foreground-dark.png').convert('RGBA'); assert len(set(im.getdata())) > 30, 'Blank island'; assert im.getpixel((0,0))[3] == 0, 'Opaque island corner'"
+          python -c "from PIL import Image; im=Image.open('native-visuals/overlay-foreground-dark.png').convert('RGBA'); assert len(set(im.getdata())) > 30, 'Blank island'; assert im.getpixel((0,0))[3] == 0, 'Opaque island corner'; im=Image.open('native-visuals/overlay-dark.png').convert('RGBA'); r,g,b,a=im.getpixel((130,8)); assert max(r,g,b)<100, 'Island background is too bright'"
       - uses: actions/upload-artifact@v4
         with:
           name: native-visuals

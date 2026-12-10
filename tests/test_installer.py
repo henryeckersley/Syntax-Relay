@@ -77,3 +77,19 @@ def test_bootstrap_uses_private_runtime(monkeypatch,tmp_path):
     installer.install(bootstrap=True)
     assert len(commands)==1
     assert "--runtime-only" in commands[0] or "-RuntimeOnly" in commands[0]
+
+
+def test_mac_launcher_is_source_backed_and_preserves_other_apps(tmp_path):
+    import plistlib
+    binary=tmp_path/"folder with spaces"/"python"
+    applications=tmp_path/"Applications"
+    app=installer.install_mac_launcher(binary,applications)
+    assert app.is_dir()
+    info=plistlib.loads((app/"Contents"/"Info.plist").read_bytes())
+    assert info["CFBundleIdentifier"]=="org.syntaxrelay.source"
+    assert "folder with spaces" in (app/"Contents"/"MacOS"/"Relay").read_text()
+    assert installer.install_mac_launcher(binary,applications)==app
+    info["CFBundleIdentifier"]="other.app"
+    (app/"Contents"/"Info.plist").write_bytes(plistlib.dumps(info))
+    with pytest.raises(RuntimeError,match="Another"):
+        installer.install_mac_launcher(binary,applications)

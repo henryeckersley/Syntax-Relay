@@ -119,8 +119,8 @@ class Relay(NSObject):
         self.state="idle";self.raw="";self.code="";self.warnings=[];self.raw_view=False
         self.events=queue.Queue();self.pool=ThreadPoolExecutor(max_workers=1)
         self.recorder=Recorder();self.recognizer=Recognizer();self.listener=None
-        self.generation=0;self.closing=False;self.started=0.;self.hot=False;self.retry=None;self.origin=None;self.insertion_target=None
-        self.hud_until=0.;self.hud_started=0.;self.preferences=None;self.writing=False;self.edit_snapshot=None;self.device=None;self.pending_raw=None
+        self.generation=0;self.closing=False;self.started=0.;self.hot=False;self.retry=None;self.origin=None;self.insertion_target=None;self.pending_model=None
+        self.preferences=None;self.writing=False;self.edit_snapshot=None;self.device=None;self.pending_raw=None
         self.make_window();self.make_hud();self.make_menu()
         self.timer=NSTimer.scheduledTimerWithTimeInterval_target_selector_userInfo_repeats_(.05,self,"tick:",None,True)
         self.refresh()
@@ -265,13 +265,14 @@ class Relay(NSObject):
         self.pool.submit(fn).add_done_callback(done)
 
     @objc.python_method
-    def setup_voice(self):
-        a=A.NSAlert.alloc().init();a.setMessageText_("Download local voice model?")
-        size=model_size(self.settings.model)
+    def setup_voice(self,name=None):
+        name=name or self.settings.model
+        a=A.NSAlert.alloc().init();a.setMessageText_("Set up local voice?")
+        size=model_size(name)
         a.setInformativeText_(f"Relay will download {size} from Hugging Face. Audio stays on this computer. No subscription or account.")
         a.addButtonWithTitle_("Download");a.addButtonWithTitle_("Not now")
         if a.runModal()!=A.NSAlertFirstButtonReturn:return
-        name=self.settings.model;g=self.generation+1
+        self.pending_model=name;g=self.generation+1
         self.submit("installing",lambda:install_model(name,progress=lambda n,t:self.events.put(("progress",g,n,t))))
         self.say("Downloading voice files…")
 
@@ -336,16 +337,19 @@ class Relay(NSObject):
                 elif self.state=="idle":self.start(True)
             elif e[0]=="stop":
                 if self.hot and self.settings.hotkey_behavior=="hold":self.stop()
-            elif e[0]=="progress" and e[1]==self.generation and self.state=="installing":
+            elif e[0]=="progress" and e[1]==self.generation and self.state in ("installing","installing-ai"):
                 _,_,n,t=e
                 if t>0:
                     self.progress.setIndeterminate_(False);self.progress.setMaxValue_(t);self.progress.setDoubleValue_(n)
-                    self.say(f"Downloading voice · {n} of {t} files")
+                    self.say(f"Downloading local components · {n} of {t} complete")
             elif e[0]=="done" and e[1]==self.generation:
                 _,_,kind,value,error=e;discard=self.state=="discarding";self.state="idle";self.refresh()
                 if discard:self.retry=None;self.hud.orderOut_(None);continue
-                if error:self.say("Could not finish: "+error);self.show_hud("Could not finish",3);continue
-                if kind=="installing":self.submit("loading",lambda:self.recognizer.load(self.settings.model))
+                if error:
+                    self.pending_model=None;self.say("Could not finish: "+error);self.show_hud("Could not finish",3);continue
+                if kind=="installing":
+                    if self.pending_model:self.settings.model=self.pending_model;self.pending_model=None;self.save()
+                    self.submit("loading",lambda:self.recognizer.load(self.settings.model))
                 elif kind=="installing-ai":self.say("Local code understanding is ready.");self.show_hud("AI ready",2)
                 elif kind=="processing":
                     prepared=None
@@ -382,17 +386,17 @@ class Relay(NSObject):
         a.setInformativeText_("Download the open-source Qwen Coder model (1.12 GB) and llama.cpp runtime. Both downloads are checksum verified. Audio and code stay on this computer. Relay uses the model only when ordinary formatting is uncertain.")
         a.addButtonWithTitle_("Download");a.addButtonWithTitle_("Not now")
         if a.runModal()!=A.NSAlertFirstButtonReturn:return
-        self.submit("installing-ai",local_ai.install);self.say("Downloading local code interpreter…")
+        generation=self.generation+1
+        self.submit("installing-ai",lambda:local_ai.install(lambda n,t:self.events.put(("progress",generation,n,t))));self.say("Downloading local code interpreter…")
     def upgradeVoiceAction_(self,sender):
-        if self.state!='idle':return
+        if self.state!="idle":return
         self.showAction_(None)
         name=recommended_model()
-        if name==self.settings.model:name='turbo' if name=='parakeet' else 'parakeet'
-        a=A.NSAlert.alloc().init();a.setMessageText_('Try a different local voice engine?');a.setInformativeText_(f'Relay can download {name} ({model_size(name)}). The current model is kept; you can switch back in Settings. This is a separate recognition engine, not a guaranteed accuracy improvement.');a.addButtonWithTitle_('Continue');a.addButtonWithTitle_('Not now')
-        if a.runModal()!=A.NSAlertFirstButtonReturn:return
-        self.settings.model=name;self.save();self.refresh()
-        if installed(name):self.submit('loading',lambda:self.recognizer.load(name))
-        else:self.setup_voice()
+        if name==self.settings.model:
+            self.say("Already using the recommended voice engine. Advanced alternatives are in Settings.");return
+        if installed(name):
+            self.settings.model=name;self.save();self.submit("loading",lambda:self.recognizer.load(name))
+        else:self.setup_voice(name)
     def cancelAction_(self,sender):
         if self.state=="recording":
             try:self.recorder.stop(discard=True)
@@ -501,10 +505,17 @@ class Relay(NSObject):
         self.shutdown();A.NSApplication.sharedApplication().terminate_(None)
 
 def run():
+    import fcntl
+    lock_path=settings_path().parent/"mac-instance.lock";lock_path.parent.mkdir(parents=True,exist_ok=True)
+    lock=lock_path.open("a")
+    try:fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+    except BlockingIOError:
+        print("Relay is already running. Use its menu-bar icon.");lock.close();return 0
     app=A.NSApplication.sharedApplication();app.setActivationPolicy_(A.NSApplicationActivationPolicyRegular);app.setApplicationIconImage_(brand_image())
     relay=Relay.alloc().init().setup()
     if installed(relay.settings.model) and relay.settings.global_hotkey:
         app.setActivationPolicy_(A.NSApplicationActivationPolicyAccessory)
         relay.show_hud("Relay ready · "+shortcut_label(relay.settings.shortcut,True),2.5)
     else:relay.showAction_(None)
-    app.run();return 0
+    try:app.run();return 0
+    finally:lock.close()

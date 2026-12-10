@@ -23,10 +23,11 @@ class Capsule(A.NSView):
     def isOpaque(self):return False
     def drawRect_(self,dirty):
         bounds=self.bounds();w=bounds.size.width;h=bounds.size.height
-        if not self.glass:
-            path=A.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(rect(1,1,w-2,h-2),h/2-1,h/2-1)
-            A.NSColor.colorWithSRGBRed_green_blue_alpha_(.09,.105,.13,.94).setFill();path.fill()
-            A.NSColor.colorWithWhite_alpha_(1,.17).setStroke();path.setLineWidth_(.8);path.stroke()
+        # The tint preserves legibility on light backgrounds while allowing
+        # the real system glass and desktop refraction underneath to show.
+        path=A.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(rect(1,1,w-2,h-2),h/2-1,h/2-1)
+        A.NSColor.colorWithSRGBRed_green_blue_alpha_(.045,.06,.08,.83 if self.glass else .94).setFill();path.fill()
+        A.NSColor.colorWithWhite_alpha_(1,.16).setStroke();path.setLineWidth_(.8);path.stroke()
         ink=A.NSColor.whiteColor()
         accent=A.NSColor.colorWithSRGBRed_green_blue_alpha_(.72,.97,.83,1)
         accent.setFill()
