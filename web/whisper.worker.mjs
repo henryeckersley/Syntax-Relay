@@ -6,8 +6,8 @@ env.backends.onnx.wasm.wasmPaths=new URL("./vendor/",import.meta.url).href;
 env.backends.onnx.wasm.numThreads=1;
 env.backends.onnx.wasm.proxy=false;
 const MODELS={
- base:["Xenova/whisper-base.en","fcc4e01b4fec8c72ed69236c9272843d8832ccd5"],
- small:["Xenova/whisper-small.en","e80686a5debc15344e96ef7a91082358e7c023f5"]
+ base:["Xenova/whisper-base.en","95bf40a508535962c6483ead40270b2e32267508"],
+ small:["Xenova/whisper-small.en","fa16a75f5d91e83ecb6a2ccb690f14d91ef00ca4"]
 };
 let recognizer=null, loaded=null, busy=false;
 function send(kind,id,extra={}){self.postMessage({kind,id,...extra});}
@@ -22,7 +22,7 @@ async function load(model,id){
  loaded=model;
 }
 function transcript(result,mode){
- if(mode==="text"||!Array.isArray(result.chunks)||!result.chunks.length)return String(result.text||"").trim();
+ if(mode!=="python"||!Array.isArray(result.chunks)||!result.chunks.length)return String(result.text||"").trim();
  let text="",previous=null;
  for(const chunk of result.chunks){
    const [start,end]=Array.isArray(chunk.timestamp)?chunk.timestamp:[null,null];
@@ -46,7 +46,9 @@ self.onmessage=async ({data})=>{
    if(peak<0.0025||Math.sqrt(sum/audio.length)<0.0008){send("result",id,{text:"",warning:"No clear speech detected. Check microphone level."});return;}
    if(peak<0.2){const gain=Math.min(6,0.65/peak);for(let i=0;i<audio.length;i++)audio[i]=Math.max(-1,Math.min(1,audio[i]*gain));}
    send("decoding",id);
-   const result=await recognizer(audio,{chunk_length_s:25,stride_length_s:4,return_timestamps:true,do_sample:false,num_beams:3});
+   const options={chunk_length_s:25,stride_length_s:4,return_timestamps:mode==="python"?"word":true,do_sample:false,num_beams:3};
+   let result;
+   try{result=await recognizer(audio,options);}catch(e){if(options.return_timestamps!=="word")throw e;result=await recognizer(audio,{...options,return_timestamps:true});}
    send("result",id,{text:transcript(result,mode)});
  }catch(e){send("error",id,{message:String(e?.message||e).slice(0,500)});}
  finally{busy=false;}
