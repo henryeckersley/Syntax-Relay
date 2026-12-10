@@ -1,14 +1,14 @@
 # Syntax Relay
 
-**Speak code, not a description of code.**
+**Natural voice coding, with an exact-syntax mode when precision matters.**
 
 A free, local-first desktop dictation workspace for Python, other source languages, and ordinary text. Speak explicit syntax and Relay turns the transcript into editable source. No account, API key, subscription, or inference server. The formatter is usable without installing any speech dependencies.
 
-> Early release (0.1.1). The formatter and core behavior have automated tests. Desktop integration and real microphone recognition require platform testing before relying on this as a daily driver.
+> Development release (0.2.0). The formatter and core behavior have automated tests. Desktop integration and real microphone recognition require platform testing before relying on this as a daily driver.
 
 ## Use in your browser
 
-Open [Syntax Relay](https://syntax-relay.vercel.app/) on a desktop, phone or tablet. No installation, account or API key is required. The browser formatter runs locally in JavaScript; speech uses on-device browser recognition when available, or the browser's speech service only after explicit confirmation. Keyboard dictation and manual entry remain available when speech APIs are absent. The browser edition is not a system-wide keyboard service and does not have the full desktop Whisper engine. Its source is in `web/`.
+Open [Syntax Relay](https://syntax-relay.vercel.app/) on a desktop, phone or tablet. No installation, account or API key is required. The browser formatter runs locally in JavaScript. Its default voice engine downloads a pinned quantized Whisper model and runs in a dedicated browser worker using WebAssembly. Browser on-device recognition and explicitly consented browser speech service are optional alternatives. Keyboard dictation and manual entry remain available when speech APIs are absent. The browser edition is not a system-wide keyboard service. The native edition uses faster-whisper; the browser edition uses Transformers.js and ONNX Runtime. First-use model downloads, memory use, speed and microphone support vary by device. Its source is in `web/`.
 
 ## Standalone desktop downloads
 
@@ -32,10 +32,10 @@ To update an existing clone, run `git pull --ff-only` before the installer. The 
 
 Linux: install the system PortAudio library (e.g. `sudo apt install libportaudio2` on Debian/Ubuntu) and the Qt platform libraries for your desktop. Manual capture works without global keyboard monitoring. Optional X11 hotkeys can be installed separately in the Relay environment with `python -m pip install '.[linux-hotkeys]'`; this may require native build tools and Linux headers. Wayland usually restricts global hotkeys.
 
-Choose **base.en** and click **Install model**. This explicit action downloads the English speech weights (roughly 148 MB for base.en). Tiny is lighter, small/medium trade speed and memory for recognition quality. After installation, recognition runs on the CPU from local files. The desktop starts with optional global keyboard monitoring and automatic insertion disabled on a fresh installation.
+Choose **small.en** for improved accuracy, **base.en** for a faster balance, or **tiny.en** on constrained hardware, and click **Set up voice** or **Install model**. This explicit action downloads the English speech weights (roughly 148 MB for base.en). Tiny is lighter, small/medium trade speed and memory for recognition quality. After installation, recognition runs on the CPU from local files. The desktop starts with optional global keyboard monitoring and automatic insertion disabled on a fresh installation.
 
-1. Select **Python**, **Generic code**, or **Plain dictation**.
-2. Click **Start recording**, speak, then stop. Alternatively, enable the global shortcut and hold **Control + Option/Alt + Space** in your editor. Release to transcribe.
+1. Select **Python · natural**, **Python · exact commands**, **Generic code**, or **Plain dictation**.
+2. Click **Start dictation**, speak naturally and pause between statements, then stop. Alternatively, enable the global hold shortcut in Voice settings and hold **Control + Option/Alt + Space** in your editor. A non-activating indicator shows the recording state. Release to transcribe.
 3. Review the editable transcript and formatted output. Correct recognition mistakes and choose **Format transcript** again. Copy the result into your editor.
 4. For a faster workflow, opt into copying output after a global shortcut, or opt into guarded single-line paste. Multiline output is never automatically pasted. All automatic clipboard/paste settings reset on restart.
 
@@ -48,6 +48,18 @@ The full local speech desktop targets macOS 13+ (Apple Silicon and Intel), 64-bi
 If native dependencies are unavailable, `python3 scripts/install.py --core` installs the text-to-code CLI into its own environment without speech, Qt or audio libraries. This is an explicit reduced-capability profile, not a substitute for live voice recognition. Run `.venv-relay-core/bin/python -m syntax_relay.cli format "x equals one"` (Windows: `.venv-relay-core\Scripts\python.exe`).
 
 The desktop can still format text and transcribe local audio files if a physical microphone or the system audio service is unavailable. Use the microphone button to retry after changing permissions or the input device. Inference detects available CPU precision and limits worker threads to avoid monopolizing the machine. Start with tiny.en on low-memory or slow machines; base.en is a general-purpose default. Larger models need more memory and time. Native GPU acceleration is not enabled by default.
+
+## Speak naturally
+
+| Spoken | Suggested Python |
+| --- | --- |
+| def square x, return x times x | `def square(x):` followed by an indented `return x * x` |
+| x equals one enter y equals two | `x = 1` then `y = 2` |
+| for each i in range ten print i | `for i in range(10):` then indented `print(i)` |
+| x equals one return y equals two | two assignments, with an ambiguity warning |
+| x equals quote a slash n b quote | a string containing a newline escape |
+
+Pauses and statement context are used to infer structure; there is no requirement to say “new line” after every statement. An isolated `return` in a function remains a Python keyword, while `return` between assignments can be interpreted as a line break with a warning. Inferred code can be wrong. The original transcript remains editable; natural-mode automatic paste is disabled. Exact syntax is available when a phrase must not be interpreted. The engine is a contextual rule-based interpreter, not a general programming-intent generator.
 
 ## Speak this
 
@@ -68,7 +80,7 @@ snake case user name end literal equals string literal Ada Lovelace end literal
 user_name = "Ada Lovelace"
 ```
 
-Say `indent` and `dedent` explicitly for predictable structure. Say `string literal … end literal` to protect natural-language contents from syntax replacement. Use `identifier … end literal` for exact capitalization or names that collide with a reserved word. Generic mode supplies symbols and basic common keywords; it is not a JavaScript/Rust/C++ semantic compiler. Plain dictation does not reinterpret spoken programming commands.
+Natural mode infers common function signatures, block indentation, conditional branches and statement boundaries. Explicit `indent`, `dedent` and exact commands remain available for unambiguous structure. Say `string literal … end literal` to protect natural-language contents from syntax replacement. Use `identifier … end literal` for exact capitalization or names that collide with a reserved word. Generic mode supplies symbols and basic common keywords; it is not a JavaScript/Rust/C++ semantic compiler. Plain dictation does not reinterpret spoken programming commands.
 
 See [spoken language reference](docs/COMMANDS.md) for the full grammar, examples and limitations.
 
@@ -78,6 +90,7 @@ See [spoken language reference](docs/COMMANDS.md) for the full grammar, examples
 # No speech packages required for this command.
 python -m pip install .
 syntax-relay format 'x equals minus five' --check
+syntax-relay format 'def square x return x times x' --natural --check-module
 printf 'snake case user count end literal equals three' | syntax-relay format
 
 # Optional audio dependencies, without a graphical desktop.
