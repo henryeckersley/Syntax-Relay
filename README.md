@@ -33,6 +33,14 @@ Choose **base.en** and click **Install model**. This explicit action downloads t
 
 On macOS, allow microphone access for the Python/terminal process and grant Accessibility and Input Monitoring if you enable the global shortcut. The app cannot bypass permission dialogs. On Windows, check microphone privacy settings. Quit from the tray to end background monitoring. Closing the window hides it when a tray is available.
 
+## Device compatibility
+
+The full local speech desktop targets macOS 13+ (Apple Silicon and Intel), 64-bit Windows on x86-64, and modern glibc-based Linux on x86-64 and ARM64. These are targets, not a guarantee for every configuration: wheels, system audio, OS permissions and processor instruction support can vary. The CI matrix publishes actual test results. Windows on ARM currently has no native CTranslate2 wheel in the supported upstream distribution; x64 emulation may work, but is not certified. Linux distributions based on musl, 32-bit systems, iOS, Android and ChromeOS without a supported Linux environment do not have a full supported desktop build.
+
+If native dependencies are unavailable, `python3 scripts/install.py --core` installs the text-to-code CLI into its own environment without speech, Qt or audio libraries. This is an explicit reduced-capability profile, not a substitute for live voice recognition. Run `.venv-relay-core/bin/python -m syntax_relay.cli format "x equals one"` (Windows: `.venv-relay-core\Scripts\python.exe`).
+
+The desktop can still format text and transcribe local audio files if a physical microphone or the system audio service is unavailable. Use the microphone button to retry after changing permissions or the input device. Inference detects available CPU precision and limits worker threads to avoid monopolizing the machine. Start with tiny.en on low-memory or slow machines; base.en is a general-purpose default. Larger models need more memory and time. Native GPU acceleration is not enabled by default.
+
 ## Speak this
 
 ```text
@@ -90,7 +98,7 @@ python -m pytest -q
 python -m compileall -q src
 ```
 
-CI runs the core tests on Python 3.11 and 3.12 on Linux, macOS and Windows. A separate clean desktop installation matrix validates native dependency imports and an offscreen desktop smoke test. Physical microphones and OS permission prompts still need real-device coverage. See [release checklist](docs/RELEASE.md).
+CI runs core tests on Python 3.11 and 3.12 on x64 and ARM runners, including Windows ARM. Desktop CI covers Linux x64/ARM64, macOS Intel/Apple Silicon and Windows x64; an additional speech job downloads a model and checks actual local inference against a synthetic speech sample. A separate clean desktop installation matrix validates native dependency imports and an offscreen desktop smoke test. Physical microphones and OS permission prompts still need real-device coverage. See [release checklist](docs/RELEASE.md).
 
 ## Credits and license
 
