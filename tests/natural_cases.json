@@ -126,5 +126,45 @@
   {
     "spoken": "x equals two plus three times four",
     "expected": "x = 2 + 3 * 4"
+  },
+  {
+    "spoken": "X equals five. Print X.",
+    "expected": "X = 5\nprint(X)"
+  },
+  {
+    "spoken": "x equal five",
+    "expected": "x = 5"
+  },
+  {
+    "spoken": "set x equal to five",
+    "expected": "x = 5"
+  },
+  {
+    "spoken": "if x is five print x",
+    "expected": "if x == 5:\n    print(x)"
+  },
+  {
+    "spoken": "list equals open bracket one comma two close bracket",
+    "expected": "list = [1, 2]"
+  },
+  {
+    "spoken": "x equals five return, y equals two",
+    "expected": "x = 5\ny = 2"
+  },
+  {
+    "spoken": "x equals five slash en y equals six",
+    "expected": "x = 5\ny = 6"
+  },
+  {
+    "spoken": "if x is not equal to five print x",
+    "expected": "if x != 5:\n    print(x)"
+  },
+  {
+    "spoken": "if x greater than or equal to five print x",
+    "expected": "if x >= 5:\n    print(x)"
+  },
+  {
+    "spoken": "if x is equal to five print x",
+    "expected": "if x == 5:\n    print(x)"
   }
 ]
