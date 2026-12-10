@@ -18,6 +18,7 @@ from .hotkey import SHORTCUTS, shortcut_label
 from .mac_hotkey import listen
 from .mac_island import Island
 from .target import foreground, external_target
+from .mac_insert import focused_target, insert, permission
 
 def rect(x,y,w,h): return NSMakeRect(x,y,w,h)
 def label(s,size=13,weight=A.NSFontWeightRegular,secondary=False):
@@ -118,7 +119,7 @@ class Relay(NSObject):
         self.state="idle";self.raw="";self.code="";self.warnings=[];self.raw_view=False
         self.events=queue.Queue();self.pool=ThreadPoolExecutor(max_workers=1)
         self.recorder=Recorder();self.recognizer=Recognizer();self.listener=None
-        self.generation=0;self.closing=False;self.started=0.;self.hot=False;self.retry=None;self.origin=None
+        self.generation=0;self.closing=False;self.started=0.;self.hot=False;self.retry=None;self.origin=None;self.insertion_target=None
         self.hud_until=0.;self.hud_started=0.;self.preferences=None;self.writing=False;self.edit_snapshot=None;self.device=None;self.pending_raw=None
         self.make_window();self.make_hud();self.make_menu()
         self.timer=NSTimer.scheduledTimerWithTimeInterval_target_selector_userInfo_repeats_(.05,self,"tick:",None,True)
@@ -282,7 +283,7 @@ class Relay(NSObject):
             if hot:self.showAction_(None);self.say("Set up voice before using the shortcut.")
             else:self.setup_voice()
             return
-        self.hot=hot;self.retry=None;self.edit_snapshot=str(self.editor.string());self.origin=foreground() if hot else None
+        self.hot=hot;self.retry=None;self.edit_snapshot=str(self.editor.string());self.origin=foreground() if hot else None;self.insertion_target=focused_target() if hot and self.settings.insert_after else None
         try:self.recorder.start(self.device)
         except Exception as e:self.say("Microphone unavailable. Check System Settings → Privacy & Security.");self.show_hud("Microphone unavailable",3);return
         self.state="recording";self.started=time.monotonic();self.refresh();self.say("Listening");self.show_hud("Listening")
@@ -358,7 +359,9 @@ class Relay(NSObject):
                     except Exception as exc:self.say("Review transcript: "+str(exc));self.raw=value;self.raw_view=True;self.editor.setString_(value);self.show_hud("Review transcript",3);continue
                     self.warnings.extend(self.recognizer.last_diagnostics)
                     if self.recognizer.last_diagnostics:self.say("Review: "+self.recognizer.last_diagnostics[0])
-                    if self.hot and self.settings.copy_after and not self.warnings and self.code:
+                    if self.hot and self.settings.insert_after and not self.warnings and self.code and insert(self.insertion_target,self.code):
+                        self.say("Inserted into the original editor.");self.show_hud("Inserted",1.4)
+                    elif self.hot and (self.settings.copy_after or self.settings.insert_after) and not self.warnings and self.code:
                         self.copyAction_(None);self.show_hud("Copied · ⌘ V",2)
                     else:
                         self.show_hud("Review needed" if self.warnings else "Code ready",3)
@@ -431,23 +434,25 @@ class Relay(NSObject):
     def settingsAction_(self,sender):
         if self.state!="idle":self.say("Finish the current operation before changing settings.");return
         if self.preferences is None:
-            self.preferences=A.NSWindow.alloc().initWithContentRect_styleMask_backing_defer_(rect(0,0,484,438),A.NSWindowStyleMaskTitled|A.NSWindowStyleMaskClosable,A.NSBackingStoreBuffered,False)
+            self.preferences=A.NSWindow.alloc().initWithContentRect_styleMask_backing_defer_(rect(0,0,484,476),A.NSWindowStyleMaskTitled|A.NSWindowStyleMaskClosable,A.NSBackingStoreBuffered,False)
             self.preferences.setTitle_("Relay Settings");self.preferences.setReleasedWhenClosed_(False);self.preferences.setTitlebarAppearsTransparent_(True);self.preferences.center()
             root=A.NSVisualEffectView.alloc().initWithFrame_(rect(0,0,484,438));root.setMaterial_(A.NSVisualEffectMaterialWindowBackground);root.setBlendingMode_(A.NSVisualEffectBlendingModeBehindWindow);root.setState_(A.NSVisualEffectStateActive);self.preferences.setContentView_(root)
-            put(root,label("Dictation",23,A.NSFontWeightSemibold),24,387,430,31)
-            put(root,label("Voice quality",13),24,343,150,22)
-            self.models=put(root,A.NSPopUpButton.alloc().initWithFrame_pullsDown_(rect(0,0,1,1),False),178,338,280,28)
+            put(root,label("Dictation",23,A.NSFontWeightSemibold),24,425,430,31)
+            put(root,label("Voice quality",13),24,381,150,22)
+            self.models=put(root,A.NSPopUpButton.alloc().initWithFrame_pullsDown_(rect(0,0,1,1),False),178,376,280,28)
             self.models.addItemsWithTitles_(list(MODELS))
-            put(root,label("Language",13),24,307,150,22)
-            self.modes=put(root,A.NSPopUpButton.alloc().initWithFrame_pullsDown_(rect(0,0,1,1),False),178,302,280,28)
+            put(root,label("Language",13),24,345,150,22)
+            self.modes=put(root,A.NSPopUpButton.alloc().initWithFrame_pullsDown_(rect(0,0,1,1),False),178,340,280,28)
             self.modes.addItemsWithTitles_(["Python (natural)","Python (exact)","Generic code","Plain text"])
-            put(root,label("Shortcut",13),24,271,150,22)
-            self.chord=put(root,A.NSPopUpButton.alloc().initWithFrame_pullsDown_(rect(0,0,1,1),False),178,266,280,28)
+            put(root,label("Shortcut",13),24,309,150,22)
+            self.chord=put(root,A.NSPopUpButton.alloc().initWithFrame_pullsDown_(rect(0,0,1,1),False),178,304,280,28)
             self.chord.addItemsWithTitles_([shortcut_label(x,True) for x in SHORTCUTS])
-            self.shortcut=put(root,checkbox("Enable global dictation",self,"saveAction:"),24,233,434,24)
+            self.shortcut=put(root,checkbox("Enable global dictation",self,"saveAction:"),24,271,434,24)
             put(root,label("No keyboard monitoring",11,secondary=True),278,234,180,20)
-            self.toggle=put(root,checkbox("Press once to start, again to stop",self,"saveAction:"),24,203,434,24)
-            self.autocopy=put(root,checkbox("Copy valid code automatically after shortcut",self,"saveAction:"),24,173,434,24)
+            self.toggle=put(root,checkbox("Press once to start, again to stop",self,"saveAction:"),24,241,434,24)
+            self.autocopy=put(root,checkbox("Copy valid code automatically after shortcut",self,"saveAction:"),24,211,434,24)
+            self.autoinsert=put(root,checkbox("Insert automatically in supported text editors",self,"saveAction:"),24,178,434,24)
+            self.autoinsert.setToolTip_("Requires Accessibility permission; uses unchanged selected text in supported editors. No terminal or keyboard paste.")
             put(root,label("Microphone",13),24,135,150,22)
             self.mic=put(root,A.NSPopUpButton.alloc().initWithFrame_pullsDown_(rect(0,0,1,1),False),178,130,280,28)
             self.vocab=put(root,A.NSTextField.alloc().initWithFrame_(rect(0,0,1,1)),24,89,434,26)
@@ -462,14 +467,16 @@ class Relay(NSObject):
                 if dev["max_input_channels"]>0:self.mic.addItemWithTitle_(str(dev["name"])+" ("+str(i)+")");self.devices.append(i)
         except Exception:pass
         self.mic.selectItemAtIndex_(self.devices.index(self.device) if self.device in self.devices else 0)
-        self.shortcut.setState_(int(self.settings.global_hotkey));self.toggle.setState_(int(self.settings.hotkey_behavior=="toggle"));self.autocopy.setState_(int(self.settings.copy_after));self.vocab.setStringValue_(self.settings.vocabulary)
+        self.shortcut.setState_(int(self.settings.global_hotkey));self.toggle.setState_(int(self.settings.hotkey_behavior=="toggle"));self.autocopy.setState_(int(self.settings.copy_after));self.autoinsert.setState_(int(self.settings.insert_after));self.vocab.setStringValue_(self.settings.vocabulary)
         self.preferences.makeKeyAndOrderFront_(None);A.NSApplication.sharedApplication().activateIgnoringOtherApps_(True)
     def saveAction_(self,sender):
         if self.state!="idle":return
-        if sender in (self.shortcut,self.toggle,self.autocopy):return
+        if sender in (self.shortcut,self.toggle,self.autocopy,self.autoinsert):return
         old=self.settings.model;old_chord=self.settings.shortcut;self.settings.shortcut=SHORTCUTS[self.chord.indexOfSelectedItem()];self.device=self.devices[self.mic.indexOfSelectedItem()];self.settings.model=str(self.models.titleOfSelectedItem())
         self.settings.mode=["python","python-strict","generic","text"][self.modes.indexOfSelectedItem()]
-        self.settings.hotkey_behavior="toggle" if self.toggle.state() else "hold";self.settings.copy_after=bool(self.autocopy.state())
+        self.settings.hotkey_behavior="toggle" if self.toggle.state() else "hold";self.settings.copy_after=bool(self.autocopy.state());want_insert=bool(self.autoinsert.state())
+        self.settings.insert_after=want_insert
+        if want_insert and not permission(prompt=True):self.say("Grant Accessibility permission for automatic insertion; clipboard remains available.")
         self.settings.vocabulary=str(self.vocab.stringValue())[:500]
         enabled=bool(self.shortcut.state());self.save();self.preferences.orderOut_(None);self.refresh()
         if enabled!=self.settings.global_hotkey or (enabled and old_chord!=self.settings.shortcut):self.enable_shortcut(enabled)

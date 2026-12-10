@@ -5,6 +5,7 @@ on:
     paths:
       - 'design/**'
       - 'src/syntax_relay/mac_native.py'
+      - 'src/syntax_relay/mac_island.py'
       - '.github/workflows/visual.yml'
 permissions:
   contents: read
@@ -23,6 +24,10 @@ jobs:
           python -m pip install --only-binary=:all: '.[desktop]'
       - name: Render native interface
         run: python design/capture_mac.py
+      - name: Assert visible island foreground and transparent corners
+        run: |
+          python -m pip install pillow
+          python -c "from PIL import Image; im=Image.open('native-visuals/overlay-foreground-dark.png').convert('RGBA'); assert len(set(im.getdata())) > 30, 'Blank island'; assert im.getpixel((0,0))[3] == 0, 'Opaque island corner'"
       - uses: actions/upload-artifact@v4
         with:
           name: native-visuals

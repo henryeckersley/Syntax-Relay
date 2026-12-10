@@ -27,8 +27,8 @@ class Capsule(A.NSView):
             path=A.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(rect(1,1,w-2,h-2),h/2-1,h/2-1)
             A.NSColor.colorWithSRGBRed_green_blue_alpha_(.09,.105,.13,.94).setFill();path.fill()
             A.NSColor.colorWithWhite_alpha_(1,.17).setStroke();path.setLineWidth_(.8);path.stroke()
-        ink=A.NSColor.labelColor() if self.glass else A.NSColor.whiteColor()
-        accent=A.NSColor.systemMintColor() if self.glass else A.NSColor.colorWithSRGBRed_green_blue_alpha_(.72,.97,.83,1)
+        ink=A.NSColor.whiteColor()
+        accent=A.NSColor.colorWithSRGBRed_green_blue_alpha_(.72,.97,.83,1)
         accent.setFill()
         processing=self.message in ("Transcribing…","Interpreting…","Preparing…")
         for i in range(7):
@@ -38,7 +38,7 @@ class Capsule(A.NSView):
             A.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(rect(19+i*5.5,(h-bh)/2,3,bh),1.5,1.5).fill()
         self.draw_text(self.message,68,WIDTH-80-(43 if self.elapsed else 0),13,A.NSFontWeightMedium,ink)
         if self.elapsed:
-            tone=A.NSColor.secondaryLabelColor() if self.glass else A.NSColor.colorWithWhite_alpha_(1,.65)
+            tone=A.NSColor.colorWithWhite_alpha_(1,.68)
             self.draw_text(self.elapsed,WIDTH-49,40,11,A.NSFontWeightRegular,tone)
     @objc.python_method
     def draw_text(self,text,x,w,size,weight,color):
@@ -68,9 +68,19 @@ class Island:
             glass_class=objc.lookUpClass("NSGlassEffectView")
             glass=glass_class.alloc().initWithFrame_(rect(0,0,WIDTH,HEIGHT))
             glass.setCornerRadius_(HEIGHT/2)
-            glass.setContentView_(self.content)
-            self.content.glass=True;self.panel.setContentView_(glass);self.material="Liquid Glass"
-        except (AttributeError,objc.nosuchclass_error,TypeError):
+            # The glass is a background only. Draw the legible foreground in
+            # a separate transparent sibling, so cached view captures and
+            # non-key panels do not lose the content in the glass compositor.
+            root=A.NSView.alloc().initWithFrame_(rect(0,0,WIDTH,HEIGHT))
+            root.setAppearance_(A.NSAppearance.appearanceNamed_(A.NSAppearanceNameDarkAqua))
+            bg=A.NSView.alloc().initWithFrame_(rect(0,0,WIDTH,HEIGHT))
+            glass.setContentView_(bg)
+            if glass.respondsToSelector_("setTintColor:"):
+                glass.setTintColor_(A.NSColor.colorWithSRGBRed_green_blue_alpha_(.08,.10,.13,.70))
+            self.content.glass=True
+            root.addSubview_(glass);root.addSubview_(self.content)
+            self.panel.setContentView_(root);self.material="Liquid Glass"
+        except (AttributeError,objc.nosuchclass_error,TypeError,ValueError):
             self.content.glass=False;self.panel.setContentView_(self.content)
         self.deadline=0.;self.shown=0.;self.message="Listening"
     def show(self,message,seconds=0):
@@ -89,5 +99,6 @@ class Island:
         if self.deadline and now>=self.deadline:self.hide();return
         self.panel.setAlphaValue_(1. if reduced_motion() else min(1.,(now-self.shown)/.16))
         self.content.update_state(self.message,level,elapsed)
+        self.panel.contentView().displayIfNeeded()
     def hide(self):
         self.deadline=0.;self.panel.orderOut_(None)

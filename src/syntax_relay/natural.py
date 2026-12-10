@@ -148,6 +148,7 @@ def _names(expr,known):
 def _render(line,known,values):
     warnings=[]
     # Recover common speech substitutions only in grammatical contexts.
+    line=re.sub(r"^(for\s+\w+\s+in)\s+Range\b",r"\1 range",line,flags=re.I)
     line=re.sub(r"^(for\s+.+?)\s+(?:and|inn)\s+(?=range\b)",r"\1 in ",line,flags=re.I)
     line=re.sub(r"\b[A-Z](?:\s*[-–—]\s*[A-Z]){2,}\b",lambda m:re.sub(r"[^A-Z]","",m[0]),line)
     line=re.sub(r"\b[A-Z](?:\s+[A-Z]){2,}(?=\s+(?:index|subscript|at index)\b)",lambda m:re.sub(r"\s+","",m[0]),line)
@@ -232,10 +233,12 @@ def format_natural(source,*,indent_width=4):
     protected=_spoken_punctuation(protected)
     for pattern,replacement in ALIASES: protected=re.sub(pattern,replacement,protected,flags=re.I)
     protected=_spoken_punctuation(protected)
+    protected,numeric_loop=re.subn(r"(?im)^(\s*)(?:4|four)\s+([A-Za-z_]\w*)\s+in\s+range\b",r"\1for \2 in range",protected)
+    if numeric_loop:warnings.append("Interpreted an uncertain loop keyword as for; review it.")
     # Recover a common phonetic fragment of "def" only if the remainder is
     # an explicit signature and there is evidence of a function body. Surface
     # the ambiguity rather than silently treating it as a confirmed word.
-    signature=r"(?im)^(\s*)(?:f|deaf|left|depth|deff)\s+([A-Za-z_]\w*(?:\s+[A-Za-z_]\w*)*?)\s+(?:open parenthesis|\()\s*[^()\n]*?(?:close parenthesis|\))\s*(?:colon|:)"
+    signature=r"(?im)^(\s*)(?:f|deaf|left|depth|deff|death|vef)\s+([A-Za-z_]\w*(?:\s+[A-Za-z_]\w*)*?)\s+(?:open parenthesis|\()\s*[^()\n]*?(?:close parenthesis|\))\s*(?:colon|:)"
     if re.search(r"\b(?:return|yield)\b",protected,re.I):
         protected,n=re.subn(signature,lambda m:m[1]+"def "+m[0][len(m[1]):].split(None,1)[1],protected)
         if n:warnings.append("Interpreted an uncertain function-header word as def; review it.")

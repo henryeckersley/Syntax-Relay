@@ -1,0 +1,26 @@
+name: Local code interpretation
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/syntax_relay/local_ai.py'
+      - 'src/syntax_relay/interpret.py'
+      - 'qa/local_ai_check.py'
+      - '.github/workflows/local-ai.yml'
+permissions:
+  contents: read
+jobs:
+  ai:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --only-binary=:all: '.[speech]'
+      - run: python qa/local_ai_check.py

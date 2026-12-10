@@ -35,6 +35,7 @@ def main():
                 r.preferences.orderOut_(None)
                 r.show_hud("Listening");r.hud.setAppearance_(look);r.hud.setAlphaValue_(1.)
                 r.island.content.update_state("Listening",.75,"00:04")
-                capture(r.hud.contentView(),dest/f"overlay-{name}.png");r.hud.orderOut_(None)
+                capture(r.hud.contentView(),dest/f"overlay-{name}.png")
+                capture(r.island.content,dest/f"overlay-foreground-{name}.png");r.hud.orderOut_(None)
         finally:r.shutdown()
 if __name__=="__main__":main()
