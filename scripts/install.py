@@ -57,13 +57,19 @@ def install(bootstrap=False, core=False):
         if version and int(version.split(".")[0]) < 13:
             raise RuntimeError("Desktop installation requires macOS 13 or newer.")
     python = find_python()
-    if not python and bootstrap and sys.platform == "darwin":
-        brew = shutil.which("brew") or next((str(p) for p in (Path("/opt/homebrew/bin/brew"), Path("/usr/local/bin/brew")) if p.is_file()), None)
-        if brew:
-            run([brew, "install", "python@3.12"])
-            python = find_python()
+    if not python and bootstrap:
+        print("Preparing a private Python 3.12 runtime...", flush=True)
+        if sys.platform in ("darwin", "linux"):
+            command=["sh",str(ROOT/"scripts"/"install.sh"),"--runtime-only"]
+        elif sys.platform=="win32":
+            command=["powershell","-NoProfile","-File",str(ROOT/"scripts"/"install.ps1"),"-RuntimeOnly"]
+        else:
+            raise RuntimeError("No private runtime is available for this platform.")
+        candidate=subprocess.check_output(command,cwd=str(ROOT),text=True,timeout=1200).strip()
+        result=inspect([candidate])
+        if result: python=result[0]
     if not python:
-        raise RuntimeError("Install Python 3.12 from https://www.python.org/downloads/ (or run brew install python@3.12), then rerun this command. Python 3.9 is not supported.")
+        raise RuntimeError("A supported Python 3.12 or 3.11 was not found. Run scripts/install.sh (macOS/Linux) or scripts/install.ps1 (Windows) to provision a private runtime.")
     env = ROOT / ".venv-relay-core" if core else ENV
     binary = env / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
     if env.exists() and (not (env / "pyvenv.cfg").is_file() or not inspect([str(binary)])):
@@ -93,7 +99,7 @@ def install(bootstrap=False, core=False):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--bootstrap", action="store_true", help="Install Python 3.12 using existing Homebrew if necessary (macOS only)")
+    parser.add_argument("--bootstrap", action="store_true", help="Provision a private Python 3.12 runtime if necessary")
     parser.add_argument("--launch", action="store_true", help="Launch the app only after installation passes")
     parser.add_argument("--check", action="store_true", help="Find a supported Python without installing anything")
     parser.add_argument("--core", action="store_true", help="Install the dependency-free command-line formatter only")

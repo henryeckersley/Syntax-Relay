@@ -14,23 +14,25 @@ Open [Syntax Relay](https://syntax-relay.vercel.app/) on a desktop, phone or tab
 
 The [standalone desktop build workflow](https://github.com/henryeckersley/Syntax-Relay/actions/workflows/package.yml) builds and smoke-tests self-contained archives for Apple Silicon and Intel macOS, Windows x64 and Linux x64/ARM64. Open a successful run and download the artifact matching your device. macOS builds are ad-hoc signed only (not Developer ID signed or notarized), Windows builds are unsigned, and Linux still requires compatible system audio/graphics libraries. These are early distribution builds; a successful offscreen test does not establish microphone access or all hardware behavior.
 
-## Quick start
+## Quick start — no system Python required
 
-The desktop installer selects Python 3.12 or 3.11 explicitly, creates a separate environment, upgrades pip, installs binary dependencies only, and checks imports before launch. Python 3.9 is not supported. macOS requires version 13 or later.
+The source installer provides its own architecture-appropriate Python 3.12 runtime using a pinned, checksum-verified upstream uv distribution. It keeps the runtime, application environment and cache inside this clone. It does not require Homebrew, administrator access, a preinstalled Python, or changes to shell profiles.
 
-**macOS / Linux** (from the cloned repository):
+**macOS (13+) / Linux** from the repository:
 
 ```sh
-python3 scripts/install.py --launch
+sh scripts/install.sh --launch
 ```
 
-On macOS, if you have Homebrew but no compatible Python, use `python3 scripts/install.py --bootstrap --launch` to install Python 3.12 through Homebrew. Otherwise install Python 3.12 from [python.org](https://www.python.org/downloads/) and rerun. Do not use an existing Python 3.9 virtual environment.
+**Windows x64**, in PowerShell:
 
-**Windows** (PowerShell): `py scripts/install.py --launch`. Install Python 3.12 from python.org first if needed.
+```powershell
+.\scripts\install.ps1 -Launch
+```
 
-To update an existing clone, run `git pull --ff-only` before the installer. The installer never deletes a prior environment. To launch without reinstalling, use `.venv-relay/bin/python -m syntax_relay.cli app` on macOS/Linux, or `.venv-relay\Scripts\python.exe -m syntax_relay.cli app` on Windows.
+Windows ARM has a formatter-only `-Core` profile; native local speech remains unsupported. On Linux, compatible system PortAudio and Qt graphics libraries are still needed. On Debian/Ubuntu use the distribution package manager for these system libraries if missing.
 
-Linux: install the system PortAudio library (e.g. `sudo apt install libportaudio2` on Debian/Ubuntu) and the Qt platform libraries for your desktop. Manual capture works without global keyboard monitoring. Optional X11 hotkeys can be installed separately in the Relay environment with `python -m pip install '.[linux-hotkeys]'`; this may require native build tools and Linux headers. Wayland usually restricts global hotkeys.
+An existing compatible Python 3.11/3.12 can also run `python3 scripts/install.py --launch`; the `--bootstrap` switch provisions the private runtime when needed. Run `git pull --ff-only` before upgrading. The installer preserves previous environments and refuses to overwrite an invalid one. After installation, launch again with `.venv-relay/bin/python -m syntax_relay.cli app` on macOS/Linux or `.venv-relay\Scripts\python.exe -m syntax_relay.cli app` on Windows.
 
 Choose **small.en** for improved accuracy, **base.en** for a faster balance, or **tiny.en** on constrained hardware, and click **Set up voice** or **Install model**. This explicit action downloads the English speech weights (roughly 148 MB for base.en). Tiny is lighter, small/medium trade speed and memory for recognition quality. After installation, recognition runs on the CPU from local files. The desktop starts with optional global keyboard monitoring and automatic insertion disabled on a fresh installation.
 

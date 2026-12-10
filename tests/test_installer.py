@@ -63,3 +63,17 @@ def test_unavailable_audio_does_not_block_install(monkeypatch,tmp_path):
             raise subprocess.CalledProcessError(1,command)
     monkeypatch.setattr(installer,"run",run)
     assert installer.install() == installer.ENV / ("Scripts/python.exe" if installer.sys.platform=="win32" else "bin/python")
+
+def test_bootstrap_uses_private_runtime(monkeypatch,tmp_path):
+    monkeypatch.setattr(installer,"ENV",tmp_path/"env")
+    monkeypatch.setattr(installer,"find_python",lambda:None)
+    monkeypatch.setattr(installer,"inspect",lambda command:("private-python","arm64"))
+    commands=[]
+    def provision(command,**kwargs):
+        commands.append(command)
+        return "private-python\n"
+    monkeypatch.setattr(installer.subprocess,"check_output",provision)
+    monkeypatch.setattr(installer,"run",lambda *a,**k:None)
+    installer.install(bootstrap=True)
+    assert len(commands)==1
+    assert "--runtime-only" in commands[0] or "-RuntimeOnly" in commands[0]
