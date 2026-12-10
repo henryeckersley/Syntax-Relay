@@ -2,6 +2,7 @@ import {maps,format as strict} from "./formatter.mjs";
 export function natural(source,width=4){
  if(typeof source!=="string"||source.length>50000||!Number.isInteger(width)||width<1||width>8)throw Error("Invalid transcript or indentation");
  if(!source.trim())return {text:"",warnings:[]};
+ if(/\n[ \t]+\S/.test(source)&&/[=():\[\]{}]/.test(source)&&! /\b(?:equals|open parenthesis|close parenthesis|new line|end literal|press enter|slash n|backslash n)\b/i.test(source))return {text:source.replace(/^\n+|\n+$/g,""),warnings:[]};
  const warnings=[],known=new Map(),values=new Map();let prefix="RelayOpaque";while(source.toLowerCase().includes(prefix.toLowerCase()))prefix+="X";
  const stash=v=>{const key=prefix+values.size+"Z";values.set(key,v);return key;};
  const scopes=Object.keys(maps.scopes).sort((a,b)=>b.length-a.length).join("|");
@@ -44,7 +45,7 @@ export function natural(source,width=4){
   const parts=[];let start=0;
   for(const m of line.matchAll(/\b(?:async\s+def|def|class|return|print|if|elif|else|for|while|try|except|finally|with|raise|assert|pass|break|continue|import|from|yield|set|let|increase|decrease)\b/gi)){
    if(m.index===start)continue;
-   let left=line.slice(start,m.index).trim();const word=m[0].toLowerCase();if(header.test(left))left=left.replace(/[,\.]$/,"").trimEnd();
+   let left=line.slice(start,m.index).trim();const word=m[0].toLowerCase();if(header.test(left))left=left.replace(/[,\.]$/,"").trimEnd().replace(/\s+then$/i,"");else if(left.endsWith("."))left=left.slice(0,-1).trimEnd();
    if(!left||depth(left)>0||!complete(left)||/^(?:return|yield|raise|assert|from|import|for|if|while|with|async)$/i.test(left))continue;
    if(word==="import"&&/^from\b/i.test(left)||word==="from"&&/^(?:raise|yield)\b/i.test(left))continue;
    if(["if","else","for"].includes(word)&&!/(?:colon|:)\s*$/i.test(left)){
@@ -59,7 +60,7 @@ export function natural(source,width=4){
   for(const p of parts){
    if(header.test(p)||/^(?:return|yield|assert|raise|print)\b/i.test(p)){result.push(p);continue;}
    const marks=[...p.matchAll(/\b([A-Za-z_]\w*)\s+(?:equals|equal sign|assign)\b/gi)];let offset=0;
-   for(const mark of marks.slice(1)){if(["double","not","plus","minus","times","divide","is"].includes(mark[1].toLowerCase()))continue;const before=p.slice(offset,mark.index).trim();if(depth(before)===0&&complete(before)){result.push(before);offset=mark.index;}}
+   for(const mark of marks.slice(1)){if(["double","not","plus","minus","times","divide","is"].includes(mark[1].toLowerCase()))continue;const before=p.slice(offset,mark.index).trim().replace(/\.$/,"").trimEnd();if(depth(before)===0&&complete(before)){result.push(before);offset=mark.index;}}
    result.push(p.slice(offset).trim());
   }return result;
  }
@@ -68,6 +69,7 @@ export function natural(source,width=4){
  function names(expr){for(const [label,name] of [...known].sort((a,b)=>b[0].length-a[0].length))if(label!==name)expr=expr.replace(new RegExp("\\b"+esc(label)+"\\b","gi"),()=>name);return expr;}
  function render(line){
   line=line.replace(/^(?:set|let)\s+(.+?)\s+(?:to|equal(?:s)?)\s+/i,"$1 equals ").replace(/^(?:increase|increment)\s+(.+?)\s+by\s+/i,"$1 plus equals ").replace(/^(?:decrease|decrement)\s+(.+?)\s+by\s+/i,"$1 minus equals ").replace(/^function\s+/i,"def ");
+  if(header.test(line))line=line.replace(/\s+then[,.]?$/i,"");
   const a=line.match(/^([A-Za-z_]\w*(?:\s+[A-Za-z_]\w*){0,4})\s+(?:equals|assign|equal sign|=)\s*(.*)$/i);
   if(a&&!header.test(line)&&!keyword.has(a[1].toLowerCase().split(" ")[0])&&!["plus","minus","times","divide","double","not"].includes(a[1].toLowerCase().split(/\s+/).at(-1))){let name=a[1];if(name.includes(" ")){name=name.toLowerCase().replace(/\s+/g,"_");warnings.push("Inferred variable name "+name+".");}known.set(a[1].toLowerCase(),name);line=name+" equals "+names(a[2]);}else line=names(line);
   line=line.replace(/\b(?:is equal to|is exactly)\b/gi,"double equals");
@@ -80,8 +82,8 @@ export function natural(source,width=4){
   const r=strict(line,"python",width);warnings.push(...r.warnings);let code=r.text.trim();
   const m=code.match(/^(async\s+)?def\s+(\w+)(.*)$/i);
   if(m){let rest=m[3].trim().replace(/:$/,"").trim();if(!rest.startsWith("(")){rest=rest.replace(/^(?:takes|with parameters|with|of|parameters)\s*/i,"").replace(/\s+and\s+/g,", ");if(rest&&!rest.includes(",")&&rest.split(/\s+/).length>1&&rest.split(/\s+/).every(x=>/^[A-Za-z_]\w*$/.test(x))){rest=rest.split(/\s+/).join(", ");warnings.push("Inferred function parameter boundaries.");}code=(m[1]||"")+"def "+m[2]+"("+rest+"):";}}
-  code=code.replace(/\brange\s+from\s+([-\w.]+)\s+to\s+([-\w.]+)/g,"range($1, $2)").replace(/\brange\s+([-\w.]+)(?![\w.(])/g,"range($1)");
-  const call=code.match(/^(print|len|int|float|str|list|tuple|set|sum|max|min|abs|input)\s+(.+)$/);
+  code=code.replace(/\brange\s+(-?[\w.]+(?:,\s*-?[\w.]+){1,2})/g,"range($1)").replace(/\brange\s+from\s+([-\w.]+)\s+to\s+([-\w.]+)/g,"range($1, $2)").replace(/\brange\s+([-\w.]+)(?![\w.(])/g,"range($1)");
+  const call=code.match(/^((?:return\s+)?(?:print|len|int|float|str|list|tuple|set|sum|max|min|abs|input))\s+(.+)$/);
   if(call&&!call[2].startsWith("(")){let expr=call[2];if(/^[\p{L}]+(?:\s+[\p{L}]+)+$/u.test(expr)&&!/\b(?:and|or|is|not|in)\b/.test(expr)){expr=JSON.stringify(expr);warnings.push("Inferred a string argument; use quotes or a variable name to clarify.");}code=call[1]+"("+expr+")";}
   if(header.test(code)&&!code.endsWith(":"))code+=":";
   for(const [k,v] of values)code=code.split(k).join(v);
@@ -99,6 +101,7 @@ export function natural(source,width=4){
   if(raw==="RELAYINDENT"){if(!auto){level=Math.min(32,level+1);stack.push(["explicit",level-1]);}auto=false;continue;}
   auto=false;
   if(/^return\s+(?=[A-Za-z_]\w*\s+(?:equals|assign|equal sign)\b)/i.test(raw)&&lines.length){raw=raw.replace(/^return\s+/i,"");warnings.push("Interpreted return before a new assignment as a line break.");}
+  if(/^return\s+(?:print|set|let|def|class|if|for|while)\b/i.test(raw)&&lines.length&&!stack.some(([k])=>k==="def")){raw=raw.replace(/^return\s+/i,"");warnings.push("Interpreted return between statements as a line break.");}
   if(/^return[.?!]?$/i.test(raw)&&!stack.some(([k])=>k==="def")&&lines.length){warnings.push("Interpreted standalone return as a line break; review if you meant the Python keyword.");continue;}
   const code=render(raw);if(!code)continue;
   const branch=code.match(/^(elif|else|except|finally)\b/);
