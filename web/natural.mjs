@@ -49,12 +49,12 @@ export function natural(source,width=4){
    if(word==="print"&&/(?:=|\bequals\b)/i.test(left)&&/\d\s*[-–—]\s*$/.test(left)&&!/^print\s*\(/i.test(right)){parts.push(left.replace(/\s*[-–—]\s*$/,""));start=m.index;warnings.push("Interpreted a dash before a bare print statement as a line boundary.");continue;}
    if(!left||depth(left)>0||!complete(left)||/^(?:return|yield|raise|assert|from|import|for|if|while|with|async)$/i.test(left))continue;
    if(word==="import"&&/^from\b/i.test(left)||word==="from"&&/^(?:raise|yield)\b/i.test(left))continue;
-   if(["if","else","for"].includes(word)&&!/(?:colon|:)\s*$/i.test(left)){
+   if(["if","else","for"].includes(word)&&!/(?:colon|:)\s*$/i.test(left)&&!(word==="for"&&/^(?:async\s+)?(?:def|for|while)\b/i.test(left))){
     if(word==="if"&&/\b(?:equals|return|yield)\b|=/.test(left))continue;
     if(word==="else"&&/\bif\b/i.test(left)&&!header.test(left))continue;
     if(word==="for"&&/\b(?:equals|return)\b|=/.test(left))continue;
    }
-   if((["return","print","pass","break","continue","raise","assert","yield"].includes(word)&&/\b(?:def|class|if|elif|else|for|while|try|except|finally|with)\b/i.test(left))||["def","class","elif","else","except","finally","return","print","set","let","increase","decrease"].includes(word)||/(?:colon|:)\s*$/i.test(left)){parts.push(left);start=m.index;}
+   if((["return","print","pass","break","continue","raise","assert","yield"].includes(word)&&/\b(?:def|class|if|elif|else|for|while|try|except|finally|with)\b/i.test(left))||["def","class","elif","else","except","finally","return","print","set","let","increase","decrease"].includes(word)||/(?:colon|:)\s*$/i.test(left)||(word==="for"&&/^(?:async\s+)?(?:def|for|while)\b/i.test(left))){parts.push(left);start=m.index;}
   }
   if(line.slice(start).trim())parts.push(line.slice(start).trim());
   const result=[];
@@ -69,6 +69,14 @@ export function natural(source,width=4){
  const esc=s=>s.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");
  function names(expr){for(const [label,name] of [...known].sort((a,b)=>b[0].length-a[0].length))if(label!==name)expr=expr.replace(new RegExp("\\b"+esc(label)+"\\b","gi"),()=>name);return expr;}
  function render(line){
+  line=line.replace(/^(for\s+.+?)\s+(?:and|inn)\s+(?=range\b)/i,"$1 in ")
+   .replace(/\b[A-Z](?:\s*[-–—]\s*[A-Z]){2,}\b/g,v=>v.replace(/[^A-Z]/g,""))
+   .replace(/\b(?:equals?\s+){2,}/gi,"double equals ")
+   .replace(/\b(?:double equals\s+)+equals\b/gi,"double equals")
+   .replace(/\b(?:at index|index|subscript)\s+([A-Za-z_]\w*|\d+)\b/gi,"open bracket $1 close bracket");
+  if(/^return\b/i.test(line)&&/(?:comma|,)\s*(?:colon|:)[.!?]?$/.test(line)){line=line.replace(/\s*(?:colon|:)[.!?]?$/i,"");warnings.push("Return tuple may be incomplete: the transcript ends after a comma.");}
+  const signature=line.match(/^((?:async\s+)?def)\s+(.+?)\s+(?:of|takes|with parameters)\s+(.+)$/i);
+  if(signature&&/^[A-Za-z_]\w*(?:\s+[A-Za-z_]\w*)*$/.test(signature[2])){const name=signature[2].toLowerCase().split(/\s+/).join("_");line=signature[1]+" "+name+" open parenthesis "+signature[3].replace(/(?: colon|:)$/i,"")+" close parenthesis colon";warnings.push("Inferred function name "+name+".");}
   line=line.replace(/^(?:set|let)\s+(.+?)\s+(?:equals\s+to|equals|to)\s+/i,"$1 equals ").replace(/^(?:increase|increment)\s+(.+?)\s+by\s+/i,"$1 plus equals ").replace(/^(?:decrease|decrement)\s+(.+?)\s+by\s+/i,"$1 minus equals ").replace(/^function\s+/i,"def ");
   line=line.replace(/^(?:(?:return\s+)?(?:print|len|int|float|str|list|tuple|set|sum|max|min|abs|input|range)|(?:async\s+)?(?:def|class|if|elif|else|for|while|try|except|finally|with|match|case|return|yield|import|from|raise|assert|pass|break|continue))\b/i,v=>v.toLowerCase());
   line=line.replace(/^(if|elif|while|assert)(\s+.+?)\s+is\s+(?=\d|zero\b|one\b|two\b|three\b|four\b|five\b|six\b|seven\b|eight\b|nine\b|ten\b)/i,"$1$2 double equals ");
@@ -112,5 +120,7 @@ export function natural(source,width=4){
   lines.push(" ".repeat(level*width)+code);
   if(header.test(code)&&code.endsWith(":")){stack.push([code.match(/^(?:async\s+)?(\w+)/)[1],level]);level=Math.min(32,level+1);auto=true;}
  }
- return {text:lines.join("\n").trimEnd(),warnings:[...new Set(warnings)]};
+ const output=lines.join("\n").trimEnd();
+ if(/^\s*return\b/m.test(output)&&!/^\s*(?:async\s+)?def\b/m.test(output))warnings.push("Return appears without a function header. Check whether the recording omitted earlier speech.");
+ return {text:output,warnings:[...new Set(warnings)]};
 }
