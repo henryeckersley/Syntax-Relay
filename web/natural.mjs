@@ -75,7 +75,7 @@ export function natural(source,width=4){
   const a=line.match(/^([A-Za-z_]\w*(?:\s+[A-Za-z_]\w*){0,4})\s+(?:equals|assign|equal sign|=)\s*(.*)$/i);
   if(a&&!header.test(line)&&!keyword.has(a[1].toLowerCase().split(" ")[0])&&!["plus","minus","times","divide","double","not"].includes(a[1].toLowerCase().split(/\s+/).at(-1))){let name=a[1];if(name.includes(" ")){name=name.toLowerCase().replace(/\s+/g,"_");warnings.push("Inferred variable name "+name+".");}known.set(a[1].toLowerCase(),name);line=name+" equals "+names(a[2]);}else line=names(line);
   line=line.replace(/\b(?:is equal to|is exactly)\b/gi,"double equals");
-  if(/^(?:if|elif|while|assert)\b/i.test(line))line=line.replace(/(?<!double )(?<!not )(?<!plus )(?<!minus )\b(?:equals|equal to)\b/gi,"double equals");
+  if(/^(?:if|elif|while|assert)\b/i.test(line))line=line.replace(/(?<!double )(?<!not )(?<!plus )(?<!minus )(?<!or )\b(?:equals|equal to)\b/gi,"double equals");
   const ops={"==":"double equals","!=":"not equals","<=":"less than or equal to",">=":"greater than or equal to","+=":"plus equals","-=":"minus equals","*=":"times equals","/=":"divide equals","//":"floor divide","**":"power",":=":"walrus","->":"arrow"};
   line=line.replace(/==|!=|<=|>=|\+=|-=|\*=|\/=|\/\/|\*\*|:=|->/g,v=>" "+ops[v]+" ");
   line=line.replace(/\b(twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)\s+(one|two|three|four|five|six|seven|eight|nine)\b/gi,(_,a,b)=>String(+nums[a.toLowerCase()]+ +nums[b.toLowerCase()])).replace(/\b(\d+|zero|one|two|three|four|five|six|seven|eight|nine)\s+point\s+(\d+|zero|one|two|three|four|five|six|seven|eight|nine)\b/gi,(_,a,b)=>(nums[a.toLowerCase()]||a)+"."+(nums[b.toLowerCase()]||b));
