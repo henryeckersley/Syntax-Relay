@@ -25,3 +25,13 @@ def test_pipeline_uses_explicit_code_vocabulary():
     r=dictate(Engine(),None,"parakeet",vocabulary="CIPHER",allow_ai=False)
     assert r.result.text=="print(CIPHER[0])"
     assert any("Vocabulary match" in n for n in r.result.warnings)
+
+
+def test_interpretation_failure_preserves_transcript(monkeypatch):
+    import syntax_relay.pipeline as pipeline
+    def fail(*args,**kw):raise RuntimeError("formatter crashed")
+    monkeypatch.setattr(pipeline,"interpret",fail)
+    outcome=pipeline.dictate(Fake(),None,"parakeet",allow_ai=False)
+    assert outcome.transcript=="x equals five print x"
+    assert not outcome.result.text
+    assert "original transcript" in outcome.result.warnings[0]

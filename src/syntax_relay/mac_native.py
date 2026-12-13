@@ -122,7 +122,7 @@ class Relay(NSObject):
         self.events=queue.Queue();self.pool=ThreadPoolExecutor(max_workers=1)
         self.recorder=Recorder();self.recognizer=VoiceWorker();self.listener=None
         self.generation=0;self.closing=False;self.started=0.;self.hot=False;self.retry=None;self.origin=None;self.insertion_target=None;self.pending_model=None
-        self.preferences=None;self.simple_preferences=None;self.writing=False;self.edit_snapshot=None;self.device=None;self.pending_raw=None;self.previous_edit=None;self.clipboard_at_start=None;self.history=[];self.unreviewed=False;self.transcript_snapshot=None
+        self.preferences=None;self.simple_preferences=None;self.writing=False;self.edit_snapshot=None;self.device=None;self.pending_raw=None;self.previous_edit=None;self.clipboard_at_start=None;self.history=[];self.unreviewed=False;self.transcript_snapshot=None;self.capture_failed=False
         self.make_window();self.make_hud();self.make_menu()
         self.timer=NSTimer.timerWithTimeInterval_target_selector_userInfo_repeats_(.05,self,"tick:",None,True)
         from Foundation import NSRunLoop, NSRunLoopCommonModes
@@ -250,7 +250,7 @@ class Relay(NSObject):
         if not 0<=i<len(self.history):return
         raw,result=self.history[i]
         self.previous_edit=(self.raw,self.code,self.raw_view,str(self.editor.string()),list(self.warnings))
-        self.format(raw,result);self.showAction_(None)
+        self.capture_failed=False;self.format(raw,result);self.showAction_(None)
         self.say("Recovered capture. Copy when ready.")
 
     @objc.python_method
@@ -333,7 +333,7 @@ class Relay(NSObject):
             if hot:self.showAction_(None);self.say("Set up voice before using the shortcut.")
             else:self.setup_voice()
             return
-        self.hot=hot;self.edit_snapshot=str(self.editor.string());self.clipboard_at_start=A.NSPasteboard.generalPasteboard().changeCount() if hot else None;self.origin=foreground() if hot else None;self.insertion_target=focused_target() if hot and self.settings.insert_after else None
+        self.capture_failed=False;self.hot=hot;self.edit_snapshot=str(self.editor.string());self.clipboard_at_start=A.NSPasteboard.generalPasteboard().changeCount() if hot else None;self.origin=foreground() if hot else None;self.insertion_target=focused_target() if hot and self.settings.insert_after else None
         try:self.recorder.start(self.device)
         except Exception as e:self.say("Microphone unavailable. Check System Settings → Privacy & Security.");self.show_hud("Microphone unavailable",3);return
         self.state="recording";self.started=time.monotonic();self.refresh();self.say("Listening");self.show_hud("Listening")
@@ -406,7 +406,9 @@ class Relay(NSObject):
                 _,_,kind,value,error=e;discard=self.state=="discarding";self.state="idle";self.refresh()
                 if discard:self.retry=None;self.hud.orderOut_(None);continue
                 if error:
-                    self.pending_model=None;self.say("Could not finish: "+error);self.show_hud("Could not finish",3);continue
+                    self.pending_model=None
+                    if kind=="processing":self.capture_failed=True
+                    self.say("Could not finish: "+error+(" The editor contains the previous result." if kind=="processing" else ""));self.show_hud("Could not finish",3);continue
                 if kind=="installing":
                     if self.pending_model:self.settings.model=self.pending_model;self.pending_model=None;self.save()
                     self.submit("loading",lambda:self.recognizer.load(self.settings.model))
@@ -416,7 +418,7 @@ class Relay(NSObject):
                 elif kind=="processing":
                     prepared=None
                     if isinstance(value,tuple):value,prepared=value
-                    if not value:self.say("No speech detected. Retry from the menu bar.");self.show_hud("No speech · not copied",3);continue
+                    if not value:self.capture_failed=True;self.say("No speech detected. Previous result unchanged. Retry recording.");self.show_hud("No speech · not copied",3);continue
                     # A completed capture must not be suppressed because the
                     # preceding capture was edited. Keep one prior edit in memory.
                     if self.edit_snapshot is not None and self.edit_snapshot.strip() and self.edit_snapshot!=(self.raw if self.raw_view else self.code):
@@ -425,6 +427,9 @@ class Relay(NSObject):
                     self.remember_result(value,prepared)
                     try:self.format(value,prepared)
                     except Exception as exc:self.say("Review transcript: "+str(exc));self.raw=value;self.raw_view=True;self.editor.setString_(value);self.show_hud("Review transcript",3);continue
+                    self.capture_failed=False
+                    if prepared is not None and not prepared.text and value:
+                        self.raw_view=True;self.transcript_snapshot=None;self.editor.setString_(value);self.source.setTitle_("Rebuild code");self.mode_label.setStringValue_("TRANSCRIPT / EDITABLE");self.highlight_code();self.show_hud("Review transcript");continue
                     self.warnings=list(dict.fromkeys((*self.warnings,*self.recognizer.last_diagnostics)))
                     if self.recognizer.last_diagnostics:self.say("Review: "+self.recognizer.last_diagnostics[0])
                     if self.hot and self.settings.insert_after and not self.warnings and self.code and insert(self.insertion_target,self.code):
@@ -519,11 +524,11 @@ class Relay(NSObject):
             value=str(self.editor.string())
             if value==self.transcript_snapshot:
                 self.raw_view=False;self.editor.setString_(self.code);self.highlight_code();self.source.setTitle_("Transcript");self.mode_label.setStringValue_("OUTPUT")
-            else:self.format(value)
+            else:self.capture_failed=False;self.format(value)
         else:
             self.code=str(self.editor.string());self.transcript_snapshot=self.raw;self.raw_view=True;self.editor.setString_(self.raw);self.highlight_code();self.mode_label.setStringValue_("TRANSCRIPT  /  EDITABLE");self.source.setTitle_("Rebuild code")
     def sampleAction_(self,sender):
-        if self.state=="idle":self.format("def square x\nreturn x times x")
+        if self.state=="idle":self.capture_failed=False;self.format("def square x\nreturn x times x")
     def copyTranscriptAction_(self,sender):
         if self.state!="idle" or not self.raw:return
         p=A.NSPasteboard.generalPasteboard();p.clearContents();p.setString_forType_(self.raw,A.NSPasteboardTypeString);self.say("Transcript copied.");self.unreviewed=False;self.item.button().setTitle_("");self.island.hide()
@@ -531,6 +536,7 @@ class Relay(NSObject):
     @objc.python_method
     def copy_code(self):
         if self.state!="idle" or self.raw_view:return False
+        if self.capture_failed:self.say("The latest capture failed. Open Recent captures to copy an earlier result.");return False
         code=str(self.editor.string())
         if not code:return False
         p=A.NSPasteboard.generalPasteboard();p.clearContents()

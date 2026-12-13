@@ -20,9 +20,13 @@ def dictate(recognizer,audio,model,mode="python",vocabulary="",indent_width=4,al
     start=monotonic()
     raw=(recognizer.transcribe_best if dual else recognizer.transcribe)(audio,model,mode,vocabulary)
     end=monotonic()
-    if not raw.strip():result=Result("")
-    elif mode=="python":
-        result=interpret(raw,speech=True,indent_width=indent_width,vocabulary=vocabulary,allow_ai=allow_ai)
-    else:result=transform(raw,"python" if mode=="python-strict" else mode,indent_width=indent_width)
+    try:
+        if not raw.strip():result=Result("")
+        elif mode=="python":
+            result=interpret(raw,speech=True,indent_width=indent_width,vocabulary=vocabulary,allow_ai=allow_ai)
+        else:result=transform(raw,"python" if mode=="python-strict" else mode,indent_width=indent_width)
+    except Exception:
+        # A parser error must not erase successful speech recognition.
+        result=Result("",("Interpretation failed. The original transcript is available; edit and rebuild it.",))
     notes=tuple(dict.fromkeys((*result.warnings,*recognizer.last_diagnostics)))
     return Dictation(raw,Result(result.text,notes),end-start,monotonic()-end)
