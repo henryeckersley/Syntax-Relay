@@ -5,7 +5,7 @@ import difflib
 import re
 from .grammar import Result,check_python_module,MAX_INPUT
 from .natural import format_natural,_protect,_depth
-from .context import extract_corrections,rename_identifiers,semantic_warnings
+from .context import extract_corrections,rename_identifiers,semantic_warnings,contextualize_names
 
 def _normalize(source):
     protected,values,_=_protect(source)
@@ -87,7 +87,7 @@ def _speech_case(source):
 def _valid(value):
     return bool(value.strip()) and check_python_module(value) is None
 
-def interpret(source,*,indent_width=4,allow_ai=False,speech=False):
+def interpret(source,*,indent_width=4,allow_ai=False,speech=False,vocabulary=''):
     if len(source)>MAX_INPUT:raise ValueError("Transcript too long")
     original=source
     corrections=()
@@ -103,6 +103,9 @@ def interpret(source,*,indent_width=4,allow_ai=False,speech=False):
     if corrections:
         revised,notes=rename_identifiers(base.text,corrections)
         base=Result(revised,tuple(dict.fromkeys((*base.warnings,*notes))))
+    if speech and vocabulary and _valid(base.text):
+        contextual,notes=contextualize_names(base.text,vocabulary)
+        base=Result(contextual,tuple(dict.fromkeys((*base.warnings,*notes))))
     # Valid deterministic output is not improved by running a slow model and
     # discarding its answer. Reserve inference for structurally incomplete speech.
     if allow_ai and not _valid(base.text) and len(normalized)<=6000 and not corrections:
@@ -118,7 +121,8 @@ def interpret(source,*,indent_width=4,allow_ai=False,speech=False):
             a=re.findall(r"[A-Za-z_]\w*|\d+",base.text.casefold())
             b=re.findall(r"[A-Za-z_]\w*|\d+",suggestion.casefold())
             if a and b and difflib.SequenceMatcher(a=a,b=b,autojunk=False).ratio()>=.40 and len(b)<=max(30,len(a)*2):
-                return Result(suggestion,("AI-assisted interpretation. Review the identifiers and behavior before copying.",))
+                contextual,notes=contextualize_names(suggestion,vocabulary) if vocabulary else (suggestion,())
+                return Result(contextual,("AI-assisted interpretation. Review the identifiers and behavior before copying.",*notes))
     if base.text and not _valid(base.text):
         error=check_python_module(base.text)
         return Result(base.text,tuple(dict.fromkeys((*base.warnings,"Review Python: "+str(error)))))

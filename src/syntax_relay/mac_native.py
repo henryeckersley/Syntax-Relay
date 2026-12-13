@@ -13,6 +13,8 @@ from .speech import Recorder, Recognizer, MODELS, installed, install_model, MAX_
 from .settings import Settings, settings_path
 from .natural import format_natural
 from .interpret import interpret
+from .pipeline import dictate
+from .context import vocabulary_from_source
 from .grammar import transform, check_python_module
 from .hotkey import SHORTCUTS, shortcut_label
 from .mac_hotkey import listen
@@ -216,7 +218,7 @@ class Relay(NSObject):
         image=A.NSImage.imageWithSystemSymbolName_accessibilityDescription_("waveform","Relay")
         image.setTemplate_(True);self.item.button().setImage_(image)
         menu=A.NSMenu.alloc().initWithTitle_("Relay")
-        for title,sel in [("Open Relay","showAction:"),("Start / stop dictation","recordAction:"),("Cancel","cancelAction:"),("Retry recording","retryAction:"),("Improve voice recognition…","upgradeVoiceAction:"),("Improve code understanding…","upgradeAIAction:"),("Copy latest code","copyAction:"),("Open audio file…","audioAction:"),("Settings…","simpleSettingsAction:"),("Advanced settings…","settingsAction:"),("Quit Relay","quitAction:")]:
+        for title,sel in [("Open Relay","showAction:"),("Start / stop dictation","recordAction:"),("Cancel","cancelAction:"),("Retry recording","retryAction:"),("Improve voice recognition…","upgradeVoiceAction:"),("Improve code understanding…","upgradeAIAction:"),("Learn names from Python file…","learnNamesAction:"),("Copy latest code","copyAction:"),("Open audio file…","audioAction:"),("Settings…","simpleSettingsAction:"),("Advanced settings…","settingsAction:"),("Quit Relay","quitAction:")]:
             m=menu.addItemWithTitle_action_keyEquivalent_(title,sel,"");m.setTarget_(self)
         self.item.setMenu_(menu)
         main=A.NSMenu.alloc().initWithTitle_("Main");app=A.NSMenuItem.alloc().init();main.addItem_(app)
@@ -309,14 +311,13 @@ class Relay(NSObject):
 
     @objc.python_method
     def process_audio(self,audio,name,mode,vocab):
-        raw=self.recognizer.transcribe_best(audio,name,mode,vocab)
-        result=interpret(raw,indent_width=self.settings.indent,allow_ai=True,speech=True) if raw and mode=="python" else None
-        return raw,result
+        outcome=dictate(self.recognizer,audio,name,mode,vocab,self.settings.indent)
+        return outcome.transcript,outcome.result
 
     @objc.python_method
     def format(self,raw,prepared=None):
         mode=self.settings.mode
-        r=(prepared if prepared is not None else interpret(raw,indent_width=self.settings.indent)) if mode=="python" else transform(raw,"python" if mode=="python-strict" else mode,indent_width=self.settings.indent)
+        r=prepared if prepared is not None else (interpret(raw,indent_width=self.settings.indent) if mode=="python" else transform(raw,"python" if mode=="python-strict" else mode,indent_width=self.settings.indent))
         self.raw=raw;self.code=r.text;self.warnings=list(r.warnings)
         if mode in ("python","python-strict"):
             error=check_python_module(self.code)
@@ -365,7 +366,7 @@ class Relay(NSObject):
                         self.pending_raw=value;self.source.setTitle_("New transcript");self.say("New transcript ready. Your edited code is preserved.");self.show_hud("Review in Relay",2);continue
                     try:self.format(value,prepared)
                     except Exception as exc:self.say("Review transcript: "+str(exc));self.raw=value;self.raw_view=True;self.editor.setString_(value);self.show_hud("Review transcript",3);continue
-                    self.warnings.extend(self.recognizer.last_diagnostics)
+                    self.warnings=list(dict.fromkeys((*self.warnings,*self.recognizer.last_diagnostics)))
                     if self.recognizer.last_diagnostics:self.say("Review: "+self.recognizer.last_diagnostics[0])
                     if self.hot and self.settings.insert_after and not self.warnings and self.code and insert(self.insertion_target,self.code):
                         self.say("Inserted into the original editor.");self.show_hud("Inserted",1.4)
@@ -383,6 +384,24 @@ class Relay(NSObject):
         # Retrying a result must never insert a second copy into an editor.
         if self.state!="idle":return
         self.hot=False;self.insertion_target=None;self.recognize()
+    def learnNamesAction_(self,sender):
+        if self.state!="idle":return
+        panel=A.NSOpenPanel.openPanel();panel.setAllowsMultipleSelection_(False);panel.setCanChooseDirectories_(False);panel.setAllowedFileTypes_(["py"])
+        panel.setMessage_("Choose a Python file. Relay retains only identifier names, not code, strings, comments or the file path.")
+        if panel.runModal()!=A.NSModalResponseOK:return
+        try:
+            from pathlib import Path
+            import tokenize
+            path=Path(str(panel.URL().path()))
+            if path.stat().st_size>1_000_000:raise ValueError("Choose a Python file smaller than 1 MB.")
+            with tokenize.open(path) as f:words=vocabulary_from_source(f.read())
+            if not words:self.say("No useful identifiers found.");return
+            names=list(dict.fromkeys(x.strip() for x in (self.settings.vocabulary+", "+words).split(",") if x.strip()))
+            selected=[]
+            for name in names:
+                if len(", ".join([*selected,name]))<=500:selected.append(name)
+            self.settings.vocabulary=", ".join(selected);self.save();self.show_hud("Vocabulary updated",2)
+        except (OSError,ValueError,SyntaxError,UnicodeError) as exc:self.showAction_(None);self.say(str(exc))
     def upgradeAIAction_(self,sender):
         if self.state!="idle":return
         from . import local_ai

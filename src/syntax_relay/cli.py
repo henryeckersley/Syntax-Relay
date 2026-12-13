@@ -4,6 +4,7 @@ from .grammar import transform,check_python,check_python_module,MAX_INPUT
 from .speech import MODELS,install_model,Recognizer
 from .natural import format_natural
 from .interpret import interpret
+from .pipeline import dictate
 
 
 def main(argv=None):
@@ -13,7 +14,7 @@ def main(argv=None):
     ai=sub.add_parser("install-interpreter",help="Download optional local code interpretation model and runtime")
     model=sub.add_parser('install-model',help='Explicitly download recognition model'); model.add_argument('name',choices=MODELS)
     fmt=sub.add_parser('format',help='Format text or stdin without a speech model'); fmt.add_argument('text',nargs='?'); fmt.add_argument('--mode',choices=['python','generic','text'],default='python'); fmt.add_argument('--indent',type=int,default=4); fmt.add_argument('--natural',action='store_true',help='Infer spoken Python statement boundaries and indentation'); check=fmt.add_mutually_exclusive_group(); check.add_argument('--check',action='store_true',help='Parse a Python snippet'); check.add_argument('--check-module',action='store_true',help='Compile a complete Python module without executing it')
-    tr=sub.add_parser('transcribe',help='Transcribe an existing local audio file'); tr.add_argument('path'); tr.add_argument('--model',choices=MODELS,default='base.en'); tr.add_argument('--mode',choices=['python','generic','text'],default='python')
+    tr=sub.add_parser('transcribe',help='Transcribe an existing local audio file'); tr.add_argument('path'); tr.add_argument('--model',choices=MODELS,default='base.en'); tr.add_argument('--mode',choices=['python','generic','text'],default='python'); tr.add_argument('--vocabulary',default='',help='Explicit identifier hints, not a program instruction')
     args=parser.parse_args(argv)
     try:
         if args.command in (None,'app'):
@@ -35,8 +36,7 @@ def main(argv=None):
             if not p.is_file() or p.stat().st_size>100*1024*1024: raise ValueError('Use a local audio file under 100 MB.')
             # Decode is bounded by duration using PyAV frames, not a whole-file allocation.
             from .file_audio import read_audio
-            source=Recognizer().transcribe_best(read_audio(p),args.model,args.mode)
-            result=interpret(source,allow_ai=True,speech=True) if args.mode=='python' else transform(source,args.mode)
+            result=dictate(Recognizer(),read_audio(p),args.model,args.mode,args.vocabulary[:500]).result
         print(result.text)
         for w in result.warnings: print(w,file=sys.stderr)
         if (getattr(args,'check',False) or getattr(args,'check_module',False)) and args.mode=='python':

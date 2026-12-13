@@ -5,6 +5,9 @@ on:
     paths:
       - 'qa/voice_quality.py'
       - 'src/syntax_relay/interpret.py'
+      - 'src/syntax_relay/pipeline.py'
+      - 'src/syntax_relay/context.py'
+      - 'src/syntax_relay/speech.py'
       - '.github/workflows/expanded-voice.yml'
 permissions:
   contents: read

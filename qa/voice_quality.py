@@ -12,6 +12,7 @@ import numpy as np
 from syntax_relay.speech import RATE,Recognizer,install_model
 from syntax_relay.file_audio import read_audio
 from syntax_relay.interpret import interpret
+from syntax_relay.pipeline import dictate
 
 SAMPLES = [
     ("two statements", ["x equals five", "print x"], "x = 5\nprint(x)"),
@@ -47,8 +48,10 @@ def main():
     parser.add_argument("--model",default="small.en")
     parser.add_argument("--output",default="voice-quality.json")
     parser.add_argument("--expanded",action="store_true",help="Also test user-requested comments, lists, arithmetic and branches")
+    parser.add_argument("--dual",action="store_true",help="Test the actual desktop two-engine pipeline")
     args=parser.parse_args()
     install_model(args.model)
+    if args.dual and args.model=="parakeet":install_model("turbo")
     rec=Recognizer()
     rec.load(args.model)
     samples=list(SAMPLES)
@@ -69,11 +72,11 @@ def main():
             for voice,speed,paused in [("en-us",140,False),("en-gb",155,True)]:
                 audio=synthesize(directory,phrases,voice,speed,paused)
                 start=time.monotonic()
-                raw=rec.transcribe(audio,args.model,"python")
-                result=interpret(raw,speech=True)
+                outcome=dictate(rec,audio,args.model,"python",allow_ai=False,dual=args.dual)
+                raw=outcome.transcript;result=outcome.result
                 ok=equivalent(result.text,expected)
                 if label=='comment':ok=ok and '# keep the original value' in result.text.lower()
-                entry={"case":label,"voice":voice,"pauses":paused,"audio_seconds":round(len(audio)/RATE,2),"inference_seconds":round(time.monotonic()-start,2),"raw":raw,"code":result.text,"expected":expected,"warnings":list(result.warnings),"exact_ast":ok}
+                entry={"case":label,"voice":voice,"pauses":paused,"audio_seconds":round(len(audio)/RATE,2),"inference_seconds":round(time.monotonic()-start,2),"recognition_seconds":round(outcome.recognition_seconds,3),"interpretation_seconds":round(outcome.interpretation_seconds,3),"raw":raw,"code":result.text,"expected":expected,"warnings":list(result.warnings),"exact_ast":ok}
                 reports.append(entry)
                 print(json.dumps(entry,ensure_ascii=False),flush=True)
     Path(args.output).write_text(json.dumps({"model":args.model,"synthetic_voice_only":True,"passes":sum(r["exact_ast"] for r in reports),"total":len(reports),"results":reports},indent=2),encoding="utf-8")

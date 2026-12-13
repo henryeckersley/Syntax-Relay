@@ -12,6 +12,8 @@ from PySide6.QtWidgets import (QApplication,QMainWindow,QWidget,QVBoxLayout,QHBo
 from .grammar import transform,check_python,check_python_module,MAX_INPUT,Result
 from .natural import format_natural
 from .interpret import interpret
+from .pipeline import dictate
+from .context import vocabulary_from_source
 from .speech import Recorder,Recognizer,MODELS,installed,install_model,MAX_SECONDS,model_size
 from .settings import Settings,settings_path
 from .hotkey import listen, SHORTCUTS, shortcut_label
@@ -114,7 +116,7 @@ class Window(QMainWindow):
         self.mode.currentIndexChanged.connect(self.preference_changed); self.model.currentTextChanged.connect(self.model_changed); self.indent.valueChanged.connect(self.preference_changed); self.vocab.editingFinished.connect(self.preference_changed); self.output.textChanged.connect(self.validate)
         file_menu=self.menuBar().addMenu('File'); file_menu.addAction('Open audio…',self.open_file); file_menu.addAction('Clear workspace',self.clear_text); file_menu.addSeparator(); file_menu.addAction('Quit Syntax Relay',self.quit)
         edit_menu=self.menuBar().addMenu('Edit'); edit_menu.addAction('Copy code',self.copy_output); edit_menu.addAction('Rebuild code',self.reformat)
-        voice_menu=self.menuBar().addMenu('Dictation'); voice_menu.addAction('Start / stop dictation',self.toggle); voice_menu.addAction('Cancel',self.abort); voice_menu.addAction('Retry last recording',self.retry_from_menu); voice_menu.addAction('Improve code understanding…',self.install_ai); voice_menu.addAction('Settings…',self.show_settings)
+        voice_menu=self.menuBar().addMenu('Dictation'); voice_menu.addAction('Start / stop dictation',self.toggle); voice_menu.addAction('Cancel',self.abort); voice_menu.addAction('Retry last recording',self.retry_from_menu); voice_menu.addAction('Improve code understanding…',self.install_ai); voice_menu.addAction('Learn names from Python file…',self.learn_names); voice_menu.addAction('Settings…',self.show_settings)
         self.update_controls(); self.ready_message()
         if self.settings.global_hotkey: self.hotkey.setChecked(True)
         if installed(self.model.currentText()): self.preload()
@@ -229,8 +231,23 @@ class Window(QMainWindow):
         if audio is None or self.overflow: self.state='idle'; self.update_controls(); self.hud.hide(); self.message('Audio capture was interrupted. Please record again.'); return
         self.retry_audio=audio; self.retry_transcription()
     def process_audio(self,audio,name,mode,vocab):
-        raw=self.recognizer.transcribe_best(audio,name,mode,vocab)
-        return raw,interpret(raw,indent_width=self.settings.indent,allow_ai=True,speech=True) if raw and mode=='python' else None
+        outcome=dictate(self.recognizer,audio,name,mode,vocab,self.settings.indent)
+        return outcome.transcript,outcome.result
+    def learn_names(self):
+        if self.state!='idle':return
+        path,_=QFileDialog.getOpenFileName(self,'Learn names from Python file',filter='Python (*.py)')
+        if not path:return
+        try:
+            import tokenize
+            p=Path(path)
+            if p.stat().st_size>1_000_000:raise ValueError("Choose a Python file smaller than 1 MB.")
+            with tokenize.open(p) as f:words=vocabulary_from_source(f.read())
+            if not words:self.message('No useful identifiers found.');return
+            selected=[]
+            for name in dict.fromkeys(x.strip() for x in (self.settings.vocabulary+', '+words).split(',') if x.strip()):
+                if len(', '.join([*selected,name]))<=500:selected.append(name)
+            self.vocab.setText(', '.join(selected));self.preference_changed();self.message('Vocabulary updated. Only names were retained.')
+        except (OSError,ValueError,SyntaxError,UnicodeError) as exc:self.message(str(exc))
     def install_ai(self):
         if self.state!='idle':return
         from . import local_ai

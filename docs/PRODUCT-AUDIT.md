@@ -19,3 +19,6 @@ Attached design guidance applied: Apple-design response/predictability, interrup
 - Never silently insert uncertain output or into a different selection.
 - Test release binary, not only imports or source. Test Intel and Apple Silicon separately.
 - Real hardware measurements and user studies are required before claiming a final production-grade or time-saving product. Synthetic tests are regression evidence only.
+
+## Context strategy
+Use explicit vocabulary from a selected Python file (names only, bounded to 500 characters, no paths or literal contents retained). Match unbound references conservatively and mark every uncertain replacement. Never rename bound symbols or attributes based on spelling similarity. Parakeet's greedy decoder stays the default; reported NeMo beam-search/hotword failure modes (sherpa-onnx issue #3267) make unconditional biasing a poor tradeoff. Whisper supports explicit vocabulary, not generic prompts. The desktop and CLI now use a single pipeline with separate recognition and interpretation timings.

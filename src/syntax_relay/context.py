@@ -122,3 +122,82 @@ def literal_signature(code):
     constants=tuple((type(n.value).__name__,repr(n.value)) for n in ast.walk(tree) if isinstance(n,ast.Constant))
     operators=tuple(type(n).__name__ for n in ast.walk(tree) if isinstance(n,(ast.operator,ast.unaryop,ast.boolop,ast.cmpop)))
     return constants,operators
+
+
+def vocabulary_from_source(source,limit=500):
+    """Extract names only, never comments, string values or the file path."""
+    if len(source)>1_000_000:raise ValueError("Choose a Python file smaller than 1 MB.")
+    import builtins
+    names={}
+    try:
+        for t in tokenize.generate_tokens(io.StringIO(source).readline):
+            if t.type!=tokenize.NAME or keyword.iskeyword(t.string) or t.string in vars(builtins):continue
+            if not t.string.isascii() or len(t.string)<3:continue
+            names[t.string]=names.get(t.string,0)+1
+    except (tokenize.TokenError,IndentationError,SyntaxError):pass
+    # Frequently repeated, code-shaped names are most valuable.
+    ranked=sorted(names,key=lambda n:(-names[n],-int("_" in n or n.isupper()),-len(n),n))
+    out=[]
+    for n in ranked:
+        if len(", ".join([*out,n]))<=limit:out.append(n)
+    return ", ".join(out)
+
+def vocabulary_names(vocabulary):
+    return tuple(dict.fromkeys(x for x in re.split(r"[,;\n\s]+",vocabulary[:500]) if x and x.isidentifier() and not keyword.iskeyword(x)))
+
+def _distance(a,b):
+    last=list(range(len(b)+1))
+    for i,x in enumerate(a,1):
+        row=[i]
+        for j,y in enumerate(b,1):row.append(min(last[j]+1,row[-1]+1,last[j-1]+(x!=y)))
+        last=row
+    return last[-1]
+
+def contextualize_names(code,vocabulary):
+    """Use explicitly supplied identifiers to recover unbound name references.
+
+    This is conservative evidence, not an unrestricted spelling corrector.
+    Local definitions, builtins, comments, string values, and attributes are
+    never renamed. Equally plausible names are left alone.
+    """
+    import builtins
+    words=vocabulary_names(vocabulary)
+    if not words:return code,()
+    try:tree=ast.parse(code);tokens=_tokens(code)
+    except (SyntaxError,ValueError,tokenize.TokenError,IndentationError,RecursionError):return code,()
+    bound={n.id for n in ast.walk(tree) if isinstance(n,ast.Name) and isinstance(n.ctx,(ast.Store,ast.Del))}
+    bound.update(n.arg for n in ast.walk(tree) if isinstance(n,ast.arg))
+    bound.update(n.name for n in ast.walk(tree) if isinstance(n,(ast.FunctionDef,ast.AsyncFunctionDef,ast.ClassDef)))
+    bound.update(n.asname or n.name.split(".")[0] for n in ast.walk(tree) if isinstance(n,ast.alias))
+    bound.update(n.name for n in ast.walk(tree) if isinstance(n,ast.ExceptHandler) and n.name)
+    bound.update(n.name for n in ast.walk(tree) if isinstance(n,(ast.MatchAs,ast.MatchStar)) and n.name)
+    bound.update(n.rest for n in ast.walk(tree) if isinstance(n,ast.MatchMapping) and n.rest)
+    bound.update(vars(builtins))
+    lines=code.splitlines(keepends=True);starts=_offsets(code)
+    replacements=[];warnings=[]
+    for node in ast.walk(tree):
+        if not isinstance(node,ast.Name) or not isinstance(node.ctx,ast.Load):continue
+        name=node.id
+        if name in bound or name in words:continue
+        exact=[w for w in words if w.casefold()==name.casefold()]
+        if exact:
+            candidates=exact
+        elif len(name)>=5:
+            distances=[(_distance(name.casefold(),w.casefold()),w) for w in words if abs(len(w)-len(name))<=2]
+            if not distances:continue
+            best=min(d for d,_ in distances)
+            if best>(2 if len(name)>=9 else 1):continue
+            candidates=[w for d,w in distances if d==best]
+        else:continue
+        if len(candidates)!=1:
+            warnings.append(f"Several vocabulary names match {name}; review.");continue
+        chosen=candidates[0]
+        if chosen in bound:continue
+        # AST positions are UTF-8 byte offsets, not Python character offsets.
+        line=lines[node.lineno-1]
+        a=starts[node.lineno-1]+len(line.encode("utf-8")[:node.col_offset].decode("utf-8"))
+        b=starts[node.end_lineno-1]+len(lines[node.end_lineno-1].encode("utf-8")[:node.end_col_offset].decode("utf-8"))
+        if code[a:b]!=name:continue
+        replacements.append((a,b,chosen));warnings.append(f"Vocabulary match: {name} → {chosen}. Verify this identifier.")
+    for a,b,value in sorted(replacements,reverse=True):code=code[:a]+value+code[b:]
+    return code,tuple(dict.fromkeys(warnings))

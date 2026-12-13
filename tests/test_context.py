@@ -60,3 +60,27 @@ def test_sentence_period_is_not_property_access():
 def test_literal_python_preserved():
     code='result = object.name\nprint("rename variable x to y.")'
     assert interpret(code).text==code
+
+
+def test_contextual_identifier_recovery_requires_evidence():
+    from syntax_relay.context import contextualize_names
+    code='def f(row):\n    return CIPER[row]'
+    assert contextualize_names(code,"")== (code,())
+    corrected,notes=contextualize_names(code,"CIPHER")
+    assert corrected=='def f(row):\n    return CIPHER[row]' and notes
+
+def test_context_never_rewrites_literals_or_bound_names():
+    from syntax_relay.context import contextualize_names
+    code='CIPER = "CIPER"\nprint(CIPER)\nprint(obj.CIPER)'
+    assert contextualize_names(code,"CIPHER")== (code,())
+
+def test_ambiguous_vocabulary_is_not_guessed():
+    from syntax_relay.context import contextualize_names
+    code='print(ciphr)'
+    actual,notes=contextualize_names(code,"cipher, ciphar")
+    assert actual==code and notes
+
+def test_extracts_only_names_from_selected_file():
+    from syntax_relay.context import vocabulary_from_source
+    vocab=vocabulary_from_source('SECRET_NAME = "my-secret-value"\n# private comment\nprint(SECRET_NAME)')
+    assert "SECRET_NAME" in vocab and "my-secret-value" not in vocab and "private" not in vocab
