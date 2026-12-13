@@ -1,0 +1,37 @@
+name: Independent ASR experiment
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'qa/compare_qwen.py'
+      - '.github/workflows/asr-experiment.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        arm: [qwen, qwen-context, parakeet]
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install pinned runtime and synthetic speech generator
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y espeak-ng
+          python -m pip install --only-binary=:all: '.[speech]'
+      - name: Benchmark without expected-code hints
+        run: |
+          python qa/compare_qwen.py --arm ${{ matrix.arm }} --output engine-report.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: engine-${{ matrix.arm }}
+          path: engine-report.json
+          if-no-files-found: warn
