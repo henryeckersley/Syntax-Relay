@@ -36,6 +36,16 @@ def _normalize(source):
         edit(r"^(\s*)(?:death|deaf|depth|deff)\s+([A-Za-z_]\w*(?:\s+[A-Za-z_]\w*)*?)(?=\s*(?:\(|open parenthesis\b))",
              lambda m:m[1]+"def "+("_".join(m[2].split()).lower()),
              "Interpreted a spoken function signature; verify its identifier.")
+    # The acoustic contraction of a loop variable followed by "in" can
+    # become a single word ending in -ing. Only split when the shorter name
+    # recurs as a later identifier and the iterable already occurs in context.
+    def fused_loop(m):
+        var,iterable=m[1],m[2]
+        if not re.search(r"(?<!\w)"+re.escape(var)+r"(?!\w)",protected[m.end():],re.I):return m[0]
+        if not re.search(r"(?<!\w)"+re.escape(iterable)+r"(?!\w)",protected[:m.start()],re.I):return m[0]
+        changes.append("Recovered a fused loop variable and in; review its name.")
+        return "for "+var+" in "+iterable+" "+m[3]
+    protected=re.sub(r"\bfor\s+([A-Za-z_]\w*?)ing\s+([A-Za-z_]\w*)\s+(colon\b|:)",fused_loop,protected,flags=re.I)
     fixed=[]
     for line in protected.splitlines():
         if re.match(r"^\s*(?:if|elif|while|for)\b",line,re.I) and _depth(line)<0 and line.rstrip().endswith(")"):
@@ -84,6 +94,18 @@ def _speech_case(source):
     for key,value in values.items():protected=protected.replace(key,value)
     return protected
 
+def _speech_literal_warnings(raw,code):
+    # A missing short spoken literal is undetectable from syntax alone. Flag
+    # an empty quoted span and an unrecognized escape instead of guessing a value.
+    warnings=[]
+    for match in re.finditer(r"\b(?:open quote|double quote|single quote|quote|quotation mark)\s+([\s\S]*?)\b(?:close quote|end quote|unquote|double quote|single quote|quote|quotation mark)\b",raw,re.I):
+        body=match[1].strip(" ,")
+        if not body:
+            warnings.append("Empty spoken quote: verify whether a short word or letter was missed.")
+        if re.search(r"\bback\s*slash\b",body,re.I) and not re.search(r"\bback\s*slash\s+(?:n|t|r|b|f|v|a|zero|backslash|quote)\b",body,re.I):
+            warnings.append("Unresolved spoken backslash inside a string; verify the escape sequence.")
+    return tuple(dict.fromkeys(warnings))
+
 def _valid(value):
     return bool(value.strip()) and check_python_module(value) is None
 
@@ -128,7 +150,7 @@ def interpret(source,*,indent_width=4,allow_ai=False,speech=False,vocabulary='')
     if base.text and not _valid(base.text):
         error=check_python_module(base.text)
         return Result(base.text,tuple(dict.fromkeys((*base.warnings,"Review Python: "+str(error)))))
-    return Result(base.text,tuple(dict.fromkeys((*base.warnings,*semantic_warnings(base.text)))))
+    return Result(base.text,tuple(dict.fromkeys((*base.warnings,*semantic_warnings(base.text),*(_speech_literal_warnings(original,base.text) if speech else ())))))
 
 
 def choose_transcript(primary,secondary,vocabulary=''):

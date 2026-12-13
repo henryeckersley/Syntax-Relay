@@ -113,6 +113,11 @@ def _split(line):
         if word=="print" and re.search(r"(?:=|\bequals\b)",left,re.I) and re.search(r"\d\s*[-–—]\s*$",left) and not re.match(r"^print\s*\(",right,re.I):
             left=re.sub(r"\s*[-–—]\s*$","",left)
             parts.append(left);start=m.start();continue
+        # ASR inserts sentence commas after a spoken quoted argument.
+        # A following explicit else/elif/except/finally header cannot be a
+        # continuation of a bare print call. Keep actual comma lists intact.
+        if word in {"else","elif","except","finally"} and left.endswith(",") and _depth(left)==0 and re.match(r"^print\s+RelayOpaque\w+$",left[:-1].strip()) and re.search(r"(?:colon|:)",right,re.I):
+            parts.append(left[:-1].strip());start=m.start();continue
         if not left or _depth(left)>0 or not _complete(left): continue
         # "return print(...)", "from x import y", and comprehension/ternary syntax.
         if re.fullmatch(r"(?:return|yield|raise|assert|from|import|for|if|while|with|async)",left,re.I): continue

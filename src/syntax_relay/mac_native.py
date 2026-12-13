@@ -122,7 +122,7 @@ class Relay(NSObject):
         self.events=queue.Queue();self.pool=ThreadPoolExecutor(max_workers=1)
         self.recorder=Recorder();self.recognizer=Recognizer();self.listener=None
         self.generation=0;self.closing=False;self.started=0.;self.hot=False;self.retry=None;self.origin=None;self.insertion_target=None;self.pending_model=None
-        self.preferences=None;self.simple_preferences=None;self.writing=False;self.edit_snapshot=None;self.device=None;self.pending_raw=None
+        self.preferences=None;self.simple_preferences=None;self.writing=False;self.edit_snapshot=None;self.device=None;self.pending_raw=None;self.previous_edit=None;self.clipboard_at_start=None
         self.make_window();self.make_hud();self.make_menu()
         self.timer=NSTimer.scheduledTimerWithTimeInterval_target_selector_userInfo_repeats_(.05,self,"tick:",None,True)
         self.refresh()
@@ -219,7 +219,7 @@ class Relay(NSObject):
         image=A.NSImage.imageWithSystemSymbolName_accessibilityDescription_("waveform","Relay")
         image.setTemplate_(True);self.item.button().setImage_(image)
         menu=A.NSMenu.alloc().initWithTitle_("Relay")
-        for title,sel in [("Open Relay","showAction:"),("Start / stop dictation","recordAction:"),("Cancel","cancelAction:"),("Retry recording","retryAction:"),("Improve voice recognition…","upgradeVoiceAction:"),("Improve code understanding…","upgradeAIAction:"),("Learn names from Python file…","learnNamesAction:"),("Copy latest code","copyAction:"),("Open audio file…","audioAction:"),("Settings…","simpleSettingsAction:"),("Advanced settings…","settingsAction:"),("Quit Relay","quitAction:")]:
+        for title,sel in [("Open Relay","showAction:"),("Start / stop dictation","recordAction:"),("Cancel","cancelAction:"),("Retry recording","retryAction:"),("Improve voice recognition…","upgradeVoiceAction:"),("Improve code understanding…","upgradeAIAction:"),("Learn names from Python file…","learnNamesAction:"),("Copy latest code","copyAction:"),("Restore previous edit","restoreEditAction:"),("Open audio file…","audioAction:"),("Settings…","simpleSettingsAction:"),("Advanced settings…","settingsAction:"),("Quit Relay","quitAction:")]:
             m=menu.addItemWithTitle_action_keyEquivalent_(title,sel,"");m.setTarget_(self)
         self.item.setMenu_(menu)
         main=A.NSMenu.alloc().initWithTitle_("Main");app=A.NSMenuItem.alloc().init();main.addItem_(app)
@@ -291,7 +291,7 @@ class Relay(NSObject):
             if hot:self.showAction_(None);self.say("Set up voice before using the shortcut.")
             else:self.setup_voice()
             return
-        self.hot=hot;self.retry=None;self.edit_snapshot=str(self.editor.string());self.origin=foreground() if hot else None;self.insertion_target=focused_target() if hot and self.settings.insert_after else None
+        self.hot=hot;self.retry=None;self.edit_snapshot=str(self.editor.string());self.clipboard_at_start=A.NSPasteboard.generalPasteboard().changeCount() if hot else None;self.origin=foreground() if hot else None;self.insertion_target=focused_target() if hot and self.settings.insert_after else None
         try:self.recorder.start(self.device)
         except Exception as e:self.say("Microphone unavailable. Check System Settings → Privacy & Security.");self.show_hud("Microphone unavailable",3);return
         self.state="recording";self.started=time.monotonic();self.refresh();self.say("Listening");self.show_hud("Listening")
@@ -365,20 +365,22 @@ class Relay(NSObject):
                     prepared=None
                     if isinstance(value,tuple):value,prepared=value
                     if not value:self.say("No speech detected. Retry from the menu bar.");self.show_hud("No speech · not copied",3);continue
-                    if self.raw_view and self.edit_snapshot is not None and self.edit_snapshot!=self.raw and self.edit_snapshot.strip():
-                        self.pending_raw=value;self.source.setTitle_("New transcript");self.say("New transcript saved for review. Your current edits were kept.");self.show_hud("Review in Relay",2);continue
-                    if not self.raw_view and self.edit_snapshot is not None and self.edit_snapshot!=self.code and self.edit_snapshot.strip():
-                        self.pending_raw=value;self.source.setTitle_("New transcript");self.say("New transcript ready. Your edited code is preserved.");self.show_hud("Review in Relay",2);continue
+                    # A completed capture must not be suppressed because the
+                    # preceding capture was edited. Keep one prior edit in memory.
+                    if self.edit_snapshot is not None and self.edit_snapshot.strip() and self.edit_snapshot!=(self.raw if self.raw_view else self.code):
+                        self.previous_edit=(self.raw,self.code,self.raw_view,self.edit_snapshot,list(self.warnings))
+                    self.pending_raw=None
                     try:self.format(value,prepared)
                     except Exception as exc:self.say("Review transcript: "+str(exc));self.raw=value;self.raw_view=True;self.editor.setString_(value);self.show_hud("Review transcript",3);continue
                     self.warnings=list(dict.fromkeys((*self.warnings,*self.recognizer.last_diagnostics)))
                     if self.recognizer.last_diagnostics:self.say("Review: "+self.recognizer.last_diagnostics[0])
                     if self.hot and self.settings.insert_after and not self.warnings and self.code and insert(self.insertion_target,self.code):
                         self.say("Inserted into the original editor.");self.show_hud("Inserted",1.4)
-                    elif self.hot and (self.settings.copy_after or self.settings.insert_after) and self.code and (self.settings.mode not in ("python","python-strict") or check_python_module(self.code) is None):
+                    elif self.hot and (self.settings.copy_after or self.settings.insert_after) and self.code and (self.settings.mode not in ("python","python-strict") or check_python_module(self.code) is None) and self.clipboard_at_start==A.NSPasteboard.generalPasteboard().changeCount():
                         self.copyAction_(None);self.show_hud("Copied · review" if self.warnings else "Copied · ⌘ V",2.5)
                     else:
-                        self.show_hud("Not copied · review" if self.warnings else "Code ready",3)
+                        needs_review=bool(self.warnings or (self.hot and (self.settings.copy_after or self.settings.insert_after)))
+                        self.show_hud("Not copied · review" if needs_review else "Code ready",3)
 
     def showAction_(self,sender):
         app=A.NSApplication.sharedApplication();app.setActivationPolicy_(A.NSApplicationActivationPolicyRegular);app.activateIgnoringOtherApps_(True);self.window.makeKeyAndOrderFront_(None)
@@ -440,6 +442,16 @@ class Relay(NSObject):
             self.retry=None;self.state="idle";self.refresh()
         elif self.state=="processing":self.state="discarding";self.refresh()
         self.hud.orderOut_(None)
+    def restoreEditAction_(self,sender):
+        if self.state!="idle":return
+        if self.previous_edit is None:self.show_hud("No previous edit",2);return
+        # Swap buffers, so neither version disappears when restoring.
+        current=(self.raw,self.code,self.raw_view,str(self.editor.string()),list(self.warnings))
+        self.raw,self.code,self.raw_view,value,self.warnings=self.previous_edit
+        self.previous_edit=current;self.pending_raw=None
+        self.editor.setString_(value);self.highlight_code()
+        self.source.setTitle_("Rebuild code" if self.raw_view else "Transcript")
+        self.showAction_(None);self.say("Previous edit restored. Copy when ready.")
     def sourceAction_(self,sender):
         if self.state!="idle":return
         if self.pending_raw is not None:
