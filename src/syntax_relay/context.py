@@ -24,7 +24,9 @@ _QUOTED=re.compile(r'''(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\b(?:open quote|do
 def extract_corrections(raw):
     """Extract explicit, retroactive identifier changes from the whole capture."""
     protected=list(raw)
-    for m in _QUOTED.finditer(raw):
+    opaque=list(_QUOTED.finditer(raw))
+    opaque.extend(re.finditer(r"\b(?:hashtag|hash tag|inline comment|comment text)\b[^\n]*",raw,re.I))
+    for m in opaque:
         for j in range(m.start(),m.end()):
             if protected[j]!="\n":protected[j]=" "
     masked="".join(protected)
@@ -63,6 +65,20 @@ def rename_identifiers(code,edits):
             warnings.append(f"Correction target {edit.old} was not found; review.");continue
         if edit.new in names:
             warnings.append(f"Rename {edit.old} to {edit.new} would merge existing identifiers; review.");continue
+        # A global lexical rename cannot resolve shadowed bindings safely.
+        try:
+            import symtable
+            root=symtable.symtable(code,"<relay>","exec")
+            def scopes(table):
+                local=0
+                if edit.old in table.get_identifiers():
+                    symbol=table.lookup(edit.old)
+                    local=int(symbol.is_local() and (symbol.is_assigned() or symbol.is_parameter() or symbol.is_imported()))
+                return local+sum(scopes(child) for child in table.get_children())
+            if scopes(root)>1:
+                warnings.append(f"Multiple bindings of {edit.old}; choose the scope before renaming.");continue
+        except (SyntaxError,ValueError):
+            warnings.append("Could not determine identifier scope; review.");continue
         starts=_offsets(code);replacements=[]
         for i,t in enumerate(tokens):
             if t.type!=tokenize.NAME or t.string!=edit.old:continue

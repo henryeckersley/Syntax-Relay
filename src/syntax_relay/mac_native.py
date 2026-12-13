@@ -358,7 +358,7 @@ class Relay(NSObject):
                 elif kind=="processing":
                     prepared=None
                     if isinstance(value,tuple):value,prepared=value
-                    if not value:self.say("No speech detected. Retry from the menu bar.");self.show_hud("No speech detected",3);continue
+                    if not value:self.say("No speech detected. Retry from the menu bar.");self.show_hud("No speech · not copied",3);continue
                     if self.raw_view and self.edit_snapshot is not None and self.edit_snapshot!=self.raw and self.edit_snapshot.strip():
                         self.pending_raw=value;self.source.setTitle_("New transcript");self.say("New transcript saved for review. Your current edits were kept.");self.show_hud("Review in Relay",2);continue
                     if not self.raw_view and self.edit_snapshot is not None and self.edit_snapshot!=self.code and self.edit_snapshot.strip():
@@ -372,14 +372,17 @@ class Relay(NSObject):
                     elif self.hot and (self.settings.copy_after or self.settings.insert_after) and self.code and (self.settings.mode not in ("python","python-strict") or check_python_module(self.code) is None):
                         self.copyAction_(None);self.show_hud("Copied · review" if self.warnings else "Copied · ⌘ V",2.5)
                     else:
-                        self.show_hud("Review needed" if self.warnings else "Code ready",3)
+                        self.show_hud("Not copied · review" if self.warnings else "Code ready",3)
 
     def showAction_(self,sender):
         app=A.NSApplication.sharedApplication();app.setActivationPolicy_(A.NSApplicationActivationPolicyRegular);app.activateIgnoringOtherApps_(True);self.window.makeKeyAndOrderFront_(None)
     def recordAction_(self,sender):
         if self.state=="recording":self.stop()
         elif self.state=="idle":self.start()
-    def retryAction_(self,sender):self.recognize()
+    def retryAction_(self,sender):
+        # Retrying a result must never insert a second copy into an editor.
+        if self.state!="idle":return
+        self.hot=False;self.insertion_target=None;self.recognize()
     def upgradeAIAction_(self,sender):
         if self.state!="idle":return
         from . import local_ai

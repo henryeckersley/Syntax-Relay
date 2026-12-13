@@ -23,10 +23,13 @@ def _normalize(source):
                 chunks.append(prefix);start=m.end();changes.append("Interpreted a pause between assignments as a line break.")
         chunks.append(line[start:])
     protected="\n".join(chunks)
+    # A punctuation mark at a spoken statement boundary is not attribute
+    # access. Require a subsequent explicit assignment or statement.
+    edit(r"(?<=[\w)\]])\.[ \t]*(?:\r?\n[ \t]*|[ \t]+)(?=[A-Za-z_]\w*\s+(?:equals\b|assign\b|=(?!=)))", "\n", "Recovered a sentence boundary before an assignment.")
     # Recover a number fused to a subsequent assignment, not scientific notation or hex.
     edit(r"(?<=\d)([A-Za-z_]\w*)\s*(?=(?:equals\b|=(?!=)))",r"\n\1 ","Recovered a fused assignment boundary.")
     edit(r"\b(?:is)\s+(?=(?:greater than|less than|not equal|at least|at most)\b)","","Removed redundant spoken comparison word.")
-    edit(r"(?i:\bcolon|:)\s+(?:4|four)\s+([A-Za-z_]\w*)\s+in\s+range\b",r"colon\nfor \1 in range","Recovered a loop keyword after a block header.")
+    edit(r"(?i:\bcolon|:)\s+(?:4|four)\s+([A-Za-z_]\w*)\s+in\s+range\b",lambda m:"colon\nfor "+m[1].lower()+" in range","Recovered a loop keyword after a block header.")
     edit(r"^\s*[,\.]\s*[,\.]+\s*(?=\w)","", "Removed stray sentence punctuation.")
     edit(r"(?<=\))\s*[,.]+\s*(?=$|\n)", "", "Removed punctuation after a completed call.")
     if re.search(r"\breturn\b",protected,re.I):

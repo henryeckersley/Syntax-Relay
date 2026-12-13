@@ -114,7 +114,7 @@ class Window(QMainWindow):
         self.mode.currentIndexChanged.connect(self.preference_changed); self.model.currentTextChanged.connect(self.model_changed); self.indent.valueChanged.connect(self.preference_changed); self.vocab.editingFinished.connect(self.preference_changed); self.output.textChanged.connect(self.validate)
         file_menu=self.menuBar().addMenu('File'); file_menu.addAction('Open audio…',self.open_file); file_menu.addAction('Clear workspace',self.clear_text); file_menu.addSeparator(); file_menu.addAction('Quit Syntax Relay',self.quit)
         edit_menu=self.menuBar().addMenu('Edit'); edit_menu.addAction('Copy code',self.copy_output); edit_menu.addAction('Rebuild code',self.reformat)
-        voice_menu=self.menuBar().addMenu('Dictation'); voice_menu.addAction('Start / stop dictation',self.toggle); voice_menu.addAction('Cancel',self.abort); voice_menu.addAction('Retry last recording',self.retry_transcription); voice_menu.addAction('Improve code understanding…',self.install_ai); voice_menu.addAction('Settings…',self.show_settings)
+        voice_menu=self.menuBar().addMenu('Dictation'); voice_menu.addAction('Start / stop dictation',self.toggle); voice_menu.addAction('Cancel',self.abort); voice_menu.addAction('Retry last recording',self.retry_from_menu); voice_menu.addAction('Improve code understanding…',self.install_ai); voice_menu.addAction('Settings…',self.show_settings)
         self.update_controls(); self.ready_message()
         if self.settings.global_hotkey: self.hotkey.setChecked(True)
         if installed(self.model.currentText()): self.preload()
@@ -239,6 +239,9 @@ class Window(QMainWindow):
         answer=QMessageBox.question(self,'Improve code understanding','Download the 1.12 GB local Qwen Coder model and checksum-verified llama.cpp runtime? Audio and text remain on this computer.',QMessageBox.StandardButton.Yes|QMessageBox.StandardButton.Cancel)
         if answer!=QMessageBox.StandardButton.Yes:return
         self.submit('installing-ai',local_ai.install);self.message('Downloading local code interpreter…')
+    def retry_from_menu(self):
+        if self.state!='idle':return
+        self.from_hotkey=False;self.origin=None;self.retry_transcription()
     def retry_transcription(self):
         if self.state not in ('idle','recording') or self.retry_audio is None:return
         audio=self.retry_audio; name=self.model.currentText(); mode=self.mode.currentData(); vocab=self.vocab.text()
@@ -296,7 +299,7 @@ class Window(QMainWindow):
         if result is not None and self.from_hotkey and self.auto_copy.isChecked() and result.text and (self.mode.currentData() not in ('python','python-strict') or check_python_module(result.text) is None):
             QApplication.clipboard().setText(result.text); self.message('Output copied. Review before pasting.'); self.hud.display('Copied · review' if result.warnings or diagnostics else 'Copied · ready to paste',1600); return
         if not diagnostics and (not result or not result.warnings): self.message('Transcription ready. Review or copy the output.')
-        if self.from_hotkey:self.hud.display('Review in Relay',2200)
+        if self.from_hotkey:self.hud.display('Not copied · review',2200)
     def list_devices(self):
         try:
             import sounddevice as sd

@@ -43,3 +43,20 @@ def test_valid_deterministic_code_does_not_call_ai(monkeypatch):
     monkeypatch.setattr(local_ai,'suggest',fail)
     result=interpret("F square open parenthesis x close parenthesis colon return x times x",speech=True,allow_ai=True)
     assert result.text=="def square(x):\n    return x * x"
+
+
+def test_shadowed_names_require_scope():
+    code="x = 1\ndef f(x):\n    return x\nprint(x)"
+    actual,notes=rename_identifiers(code,[Correction("x","value")])
+    assert actual==code and notes
+
+def test_spoken_comment_is_not_a_rename_command():
+    source="x equals five. hashtag rename variable x to y."
+    assert extract_corrections(source)==(source,())
+
+def test_sentence_period_is_not_property_access():
+    assert interpret("x equals five. print x.\ny equals ten.",speech=True).text=="x = 5\nprint(x)\ny = 10"
+
+def test_literal_python_preserved():
+    code='result = object.name\nprint("rename variable x to y.")'
+    assert interpret(code).text==code
