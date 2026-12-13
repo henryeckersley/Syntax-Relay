@@ -201,3 +201,61 @@ def contextualize_names(code,vocabulary):
         replacements.append((a,b,chosen));warnings.append(f"Vocabulary match: {name} → {chosen}. Verify this identifier.")
     for a,b,value in sorted(replacements,reverse=True):code=code[:a]+value+code[b:]
     return code,tuple(dict.fromkeys(warnings))
+
+
+# Late structural instructions are deliberately explicit and refer to unique
+# verbatim speech. Ambiguous anchors are not silently resolved.
+_STRUCTURE=re.compile(r"(?:^|(?<=[.\n;]))[ \t]*(?:correction|actually)[,:]?\s+(?:put\s+|insert\s+)?(new line|colon|dedent|back to function level)\s+(before|after)\s+([^.;\n]+)[ \t]*(?=$|[.;\n])",re.I)
+
+def apply_structure_corrections(raw):
+    masked=list(raw)
+    opaque=list(_QUOTED.finditer(raw))
+    opaque.extend(re.finditer(r"\b(?:hashtag|hash tag|inline comment|comment text)\b[^\n]*",raw,re.I))
+    for m in opaque:
+        for j in range(m.start(),m.end()):
+            if masked[j]!="\n":masked[j]=" "
+    masked="".join(masked)
+    directives=list(_STRUCTURE.finditer(masked))
+    if not directives:return raw,()
+    edits=[];warnings=[]
+    for m in directives:
+        # Reject any anchor crossing an opaque region.
+        anchor=m[3].strip()
+        if not anchor or masked[m.start():m.end()].strip()!=raw[m.start():m.end()].strip():continue
+        end=m.end()+int(m.end()<len(raw) and raw[m.end()] in ".;")
+        edits.append((m.start(),end,""))
+        pattern=r"(?<!\w)"+r"\s+".join(re.escape(w) for w in anchor.split())+r"(?!\w)"
+        occurrences=list(re.finditer(pattern,masked[:m.start()],re.I))
+        if len(occurrences)!=1:
+            warnings.append(f"Could not identify one earlier occurrence of {anchor!r}; review the requested {m[1].lower()}.");continue
+        hit=occurrences[0];point=hit.start() if m[2].lower()=="before" else hit.end()
+        # A correction must not target another correction instruction.
+        if any(other.start()<=point<=other.end() for other in directives):
+            warnings.append("Structural correction targeted another correction; review.");continue
+        insertion={"new line":"\n","colon":" colon ","dedent":" dedent ","back to function level":" back to function level "}[m[1].lower()]
+        if m[1].lower()=="colon" and re.match(r"\s*(?:colon\b|:)",raw[point:],re.I):continue
+        edits.append((point,point,insertion))
+    for a,b,value in sorted(edits,key=lambda e:(e[0],e[1]),reverse=True):raw=raw[:a]+value+raw[b:]
+    return raw,tuple(dict.fromkeys(warnings))
+
+def observed_tokens(code):
+    """A partial token stream still carries evidence even when it won't parse.
+
+    Use literal values and meaning-bearing operators; delimiters and whitespace
+    may be repaired. Comments are preserved separately. Do not execute tokens.
+    """
+    literals=[];ops=[];comments=[]
+    operators={"+","-","*","/","//","%","**","<<",">>","&","|","^","~","<",">","<=",">=","==","!=","+=","-=","*=","/=","//=","%=","**=",":="}
+    try:
+        for t in tokenize.generate_tokens(io.StringIO(code).readline):
+            if t.type in (tokenize.NUMBER,tokenize.STRING):
+                try:value=ast.literal_eval(t.string);literals.append((type(value).__name__,repr(value)))
+                except (ValueError,SyntaxError,TypeError,MemoryError):literals.append(("raw",t.string))
+            elif (t.type==tokenize.OP and t.string in operators) or (t.type==tokenize.NAME and t.string in {"and","or","not","in","is"}):ops.append(t.string)
+            elif t.type==tokenize.COMMENT:comments.append(t.string)
+    except (tokenize.TokenError,IndentationError,SyntaxError):pass
+    return tuple(literals),tuple(ops),tuple(comments)
+
+def preserves_evidence(rough,candidate):
+    """Never let generative cleanup change observed values/operators/comments."""
+    return observed_tokens(rough)==observed_tokens(candidate)

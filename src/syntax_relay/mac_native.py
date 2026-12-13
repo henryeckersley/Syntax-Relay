@@ -210,7 +210,8 @@ class Relay(NSObject):
         self.island=Island();self.hud=self.island.panel
     @objc.python_method
     def show_hud(self,message,seconds=0):
-        self.island.show(message,seconds)
+        review=message.startswith(("Not copied","Copied · review","Review in Relay","Review transcript"))
+        self.island.show(message,max(seconds,6) if review else seconds,on_review=(lambda:self.showAction_(None)) if review else None)
 
     @objc.python_method
     def make_menu(self):
@@ -340,6 +341,8 @@ class Relay(NSObject):
             if e[0]=="start":
                 if self.hot and self.state=="recording" and self.settings.hotkey_behavior=="toggle":self.stop()
                 elif self.state=="idle":self.start(True)
+                elif self.state=="loading":self.show_hud("Preparing voice…",2)
+                elif self.state in ("processing","discarding"):self.show_hud("Finishing previous capture…",2)
             elif e[0]=="stop":
                 if self.hot and self.settings.hotkey_behavior=="hold":self.stop()
             elif e[0]=="progress" and e[1]==self.generation and self.state in ("installing","installing-ai"):
@@ -355,6 +358,8 @@ class Relay(NSObject):
                 if kind=="installing":
                     if self.pending_model:self.settings.model=self.pending_model;self.pending_model=None;self.save()
                     self.submit("loading",lambda:self.recognizer.load(self.settings.model))
+                elif kind=="loading":
+                    if self.settings.global_hotkey:self.show_hud("Relay ready · "+shortcut_label(self.settings.shortcut,True),2)
                 elif kind=="installing-ai":self.say("Local code understanding is ready.");self.show_hud("AI ready",2)
                 elif kind=="processing":
                     prepared=None
@@ -586,7 +591,7 @@ def run():
     relay=Relay.alloc().init().setup()
     if installed(relay.settings.model) and relay.settings.global_hotkey:
         app.setActivationPolicy_(A.NSApplicationActivationPolicyAccessory)
-        relay.show_hud("Relay ready · "+shortcut_label(relay.settings.shortcut,True),2.5)
+        relay.show_hud("Preparing voice…" if relay.state=="loading" else "Relay ready · "+shortcut_label(relay.settings.shortcut,True),2.5)
     else:relay.simpleSettingsAction_(None)
     try:app.run();return 0
     finally:lock.close()

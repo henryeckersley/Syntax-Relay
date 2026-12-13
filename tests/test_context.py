@@ -84,3 +84,27 @@ def test_extracts_only_names_from_selected_file():
     from syntax_relay.context import vocabulary_from_source
     vocab=vocabulary_from_source('SECRET_NAME = "my-secret-value"\n# private comment\nprint(SECRET_NAME)')
     assert "SECRET_NAME" in vocab and "my-secret-value" not in vocab and "private" not in vocab
+
+
+def test_late_structural_instruction_changes_earlier_indentation():
+    raw="def f open parenthesis x close parenthesis colon for i in range 5 colon print i return x. Correction: back to function level before return x."
+    result=interpret(raw,speech=True)
+    assert result.text=="def f(x):\n    for i in range(5):\n        print(i)\n    return x"
+
+def test_ambiguous_structural_instruction_is_reported():
+    from syntax_relay.context import apply_structure_corrections
+    revised,notes=apply_structure_corrections("print x. print x. Correction: new line before print x.")
+    assert notes and "Correction:" not in revised
+
+def test_structural_instruction_inside_literal_preserved():
+    from syntax_relay.context import apply_structure_corrections
+    text='message equals quote Correction: new line before print x. unquote'
+    assert apply_structure_corrections(text)==(text,())
+
+def test_ai_candidate_must_preserve_observed_values_operators_comments():
+    from syntax_relay.context import preserves_evidence
+    assert preserves_evidence('if score >= 90:\n    print("A"','if score >= 90:\n    print("A")')
+    assert not preserves_evidence('if score >= 90:\n    print("A"','if score > 90:\n    print("A")')
+    assert not preserves_evidence('if score >= 90:\n    print("A"','if score >= 80:\n    print("A")')
+    assert not preserves_evidence('print("A"','print("B")')
+    assert not preserves_evidence('print(x) # keep','print(x)')

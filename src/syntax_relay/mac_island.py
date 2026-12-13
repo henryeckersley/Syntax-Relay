@@ -18,9 +18,14 @@ def reduced_motion():
 class Capsule(A.NSView):
     def initWithFrame_(self,frame):
         self=objc.super(Capsule,self).initWithFrame_(frame)
-        if self is not None:self.glass=False;self.message="Listening";self.level=0.;self.elapsed="";self.phase=0.;self.active=False
+        if self is not None:self.glass=False;self.message="Listening";self.level=0.;self.elapsed="";self.phase=0.;self.active=False;self.on_review=None
         return self
     def isOpaque(self):return False
+    def mouseDown_(self,event):
+        if self.on_review:self.on_review()
+    def accessibilityPerformPress(self):
+        if self.on_review:self.on_review();return True
+        return False
     def drawRect_(self,dirty):
         bounds=self.bounds();w=bounds.size.width;h=bounds.size.height
         # The tint preserves legibility on light backgrounds while allowing
@@ -37,7 +42,9 @@ class Capsule(A.NSView):
             amount=min(1.,max(0.,self.level))*23*shape if self.active else (9*shape if processing else 3)
             bh=4+amount
             A.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(rect(19+i*5.5,(h-bh)/2,3,bh),1.5,1.5).fill()
-        self.draw_text(self.message,68,WIDTH-80-(43 if self.elapsed else 0),13,A.NSFontWeightMedium,ink)
+        text=self.message
+        if self.on_review:text="Review code ›" if text.startswith("Not copied") else "Copied · review ›" if text.startswith("Copied") else "Review code ›"
+        self.draw_text(text,68,WIDTH-80-(43 if self.elapsed else 0),13,A.NSFontWeightMedium,ink)
         if self.elapsed:
             tone=A.NSColor.colorWithWhite_alpha_(1,.68)
             self.draw_text(self.elapsed,WIDTH-49,40,11,A.NSFontWeightRegular,tone)
@@ -84,7 +91,9 @@ class Island:
         except (AttributeError,objc.nosuchclass_error,TypeError,ValueError):
             self.content.glass=False;self.panel.setContentView_(self.content)
         self.deadline=0.;self.shown=0.;self.message="Listening"
-    def show(self,message,seconds=0):
+    def show(self,message,seconds=0,on_review=None):
+        self.content.on_review=on_review
+        self.panel.setIgnoresMouseEvents_(on_review is None)
         self.message=message;self.content.update_state(message)
         self.deadline=time.monotonic()+seconds if seconds else 0.
         if not self.panel.isVisible():
@@ -102,4 +111,4 @@ class Island:
         self.content.update_state(self.message,level,elapsed)
         self.panel.contentView().displayIfNeeded()
     def hide(self):
-        self.deadline=0.;self.panel.orderOut_(None)
+        self.deadline=0.;self.content.on_review=None;self.panel.setIgnoresMouseEvents_(True);self.panel.orderOut_(None)

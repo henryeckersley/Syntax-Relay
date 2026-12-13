@@ -218,9 +218,10 @@ def pad_capture(audio):
     return np.pad(audio,(RATE//4,RATE*2//5),mode="constant").astype(np.float32,copy=False)
 
 class Recognizer:
-    def __init__(self): self._model=None; self._name=None; self.last_diagnostics=()
+    def __init__(self): self._model=None; self._name=None; self._secondary=None; self.last_diagnostics=()
     def load(self,name):
         if self._name==name and self._model is not None: return
+        if self._name!=name:self._secondary=None
         if not installed(name): raise RuntimeError(f'Model {name} is not installed. Use Install model first.')
         if name=='parakeet':
             import sherpa_onnx
@@ -243,12 +244,17 @@ class Recognizer:
         from .grammar import check_python_module
         # A second model is used only where structure or technical identifiers
         # suggest uncertainty. It is never downloaded without consent.
-        parsed=interpret(raw,speech=True)
-        if not (check_python_module(parsed.text) or re.search(r"\b(?:index|subscript)\b",raw,re.I)):return raw
+        parsed=interpret(raw,speech=True,vocabulary=vocabulary)
+        # Simple valid dictation should not incur an expensive second pass.
+        # Multiple subscripts or an unfamiliar spelled name are stronger signals.
+        complex_index=len(re.findall(r"\b(?:index|subscript)\b",raw,re.I))>=2
+        contextual=any("Vocabulary match:" in w for w in parsed.warnings)
+        if not (check_python_module(parsed.text) or complex_index or contextual):return raw
         diagnostics=self.last_diagnostics
         try:
-            secondary=Recognizer().transcribe(audio,'turbo',mode,vocabulary)
-            selected,notes=choose_transcript(raw,secondary)
+            if self._secondary is None:self._secondary=Recognizer()
+            secondary=self._secondary.transcribe(audio,'turbo',mode,vocabulary)
+            selected,notes=choose_transcript(raw,secondary,vocabulary)
             self.last_diagnostics=tuple(dict.fromkeys((*diagnostics,*notes)))
             return selected
         except (OSError,ValueError,RuntimeError,ImportError):

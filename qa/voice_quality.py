@@ -49,6 +49,7 @@ def main():
     parser.add_argument("--output",default="voice-quality.json")
     parser.add_argument("--expanded",action="store_true",help="Also test user-requested comments, lists, arithmetic and branches")
     parser.add_argument("--dual",action="store_true",help="Test the actual desktop two-engine pipeline")
+    parser.add_argument("--context-suite",action="store_true",help="Test longer complete utterances and late corrections")
     args=parser.parse_args()
     install_model(args.model)
     if args.dual and args.model=="parakeet":install_model("turbo")
@@ -64,6 +65,11 @@ def main():
             ("list",["numbers equals open bracket one comma two comma three close bracket","print numbers index zero"],"numbers = [1, 2, 3]\nprint(numbers[0])"),
             ("string",["message equals quote hello backslash n world unquote"],'message = "hello\\nworld"'),
             ("comment",["x equals five hashtag keep the original value"],"x = 5 # keep the original value"),
+        ])
+    if args.context_suite:
+        samples.extend([
+            ("late rename",["count equals zero","increase count by five","print count","correction rename variable count to total"],"total = 0\ntotal += 5\nprint(total)"),
+            ("late dedent",["def f open parenthesis x close parenthesis colon","for i in range five colon","print i","return x","correction back to function level before return x"],"def f(x):\n    for i in range(5):\n        print(i)\n    return x"),
         ])
     reports=[]
     with tempfile.TemporaryDirectory() as tmp:

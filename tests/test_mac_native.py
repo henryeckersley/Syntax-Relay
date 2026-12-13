@@ -29,5 +29,9 @@ def test_native_workspace(tmp_path,monkeypatch):
         assert relay.hud.ignoresMouseEvents()
         assert relay.hud.contentView().bounds().size.height==48
         assert relay.island.content.message=="Listening"
+        relay.show_hud("Not copied · review",3)
+        assert not relay.hud.ignoresMouseEvents()
+        relay.show_hud("Listening")
+        assert relay.hud.ignoresMouseEvents()
         assert relay.island.content.superview() is not None or relay.hud.contentView()==relay.island.content
     finally:relay.shutdown()

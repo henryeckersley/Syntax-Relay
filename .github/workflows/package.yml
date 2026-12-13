@@ -47,9 +47,24 @@ jobs:
           name: Syntax-Relay-${{ matrix.os }}
           path: release/*
           if-no-files-found: error
+  speech-gate:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[release-candidate]'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Exact end-to-end voice gate
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y espeak-ng
+          python -m pip install --only-binary=:all: '.[speech]'
+          python qa/voice_quality.py --model parakeet --dual --expanded --output release-voice.json
   publish-candidate:
     if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[release-candidate]'))
-    needs: package
+    needs: [package, speech-gate]
     runs-on: ubuntu-24.04
     permissions:
       contents: write

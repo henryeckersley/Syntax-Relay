@@ -5,7 +5,7 @@ import difflib
 import re
 from .grammar import Result,check_python_module,MAX_INPUT
 from .natural import format_natural,_protect,_depth
-from .context import extract_corrections,rename_identifiers,semantic_warnings,contextualize_names
+from .context import extract_corrections,rename_identifiers,semantic_warnings,contextualize_names,apply_structure_corrections,preserves_evidence
 
 def _normalize(source):
     protected,values,_=_protect(source)
@@ -90,8 +90,9 @@ def _valid(value):
 def interpret(source,*,indent_width=4,allow_ai=False,speech=False,vocabulary=''):
     if len(source)>MAX_INPUT:raise ValueError("Transcript too long")
     original=source
-    corrections=()
+    corrections=();structure_notes=()
     if speech:
+        source,structure_notes=apply_structure_corrections(source)
         source,corrections=extract_corrections(source)
         source=_speech_case(source)
     base=format_natural(source,indent_width=indent_width)
@@ -100,6 +101,7 @@ def interpret(source,*,indent_width=4,allow_ai=False,speech=False,vocabulary='')
         alt=format_natural(normalized,indent_width=indent_width)
         if _valid(alt.text) and (not _valid(base.text) or any("comment marker" in note for note in notes)):
             base=Result(alt.text,tuple(dict.fromkeys((*alt.warnings,*notes))))
+    if structure_notes:base=Result(base.text,tuple(dict.fromkeys((*base.warnings,*structure_notes))))
     if corrections:
         revised,notes=rename_identifiers(base.text,corrections)
         base=Result(revised,tuple(dict.fromkeys((*base.warnings,*notes))))
@@ -108,7 +110,7 @@ def interpret(source,*,indent_width=4,allow_ai=False,speech=False,vocabulary='')
         base=Result(contextual,tuple(dict.fromkeys((*base.warnings,*notes))))
     # Valid deterministic output is not improved by running a slow model and
     # discarding its answer. Reserve inference for structurally incomplete speech.
-    if allow_ai and not _valid(base.text) and len(normalized)<=6000 and not corrections:
+    if allow_ai and not _valid(base.text) and len(normalized)<=6000 and len(base.text)<=6000 and not corrections and not structure_notes:
         from .local_ai import suggest
         # The structural candidate provides context for likely phonetic code words.
         try:suggestion=suggest(normalized,base.text)
@@ -120,7 +122,7 @@ def interpret(source,*,indent_width=4,allow_ai=False,speech=False,vocabulary='')
                 return base
             a=re.findall(r"[A-Za-z_]\w*|\d+",base.text.casefold())
             b=re.findall(r"[A-Za-z_]\w*|\d+",suggestion.casefold())
-            if a and b and difflib.SequenceMatcher(a=a,b=b,autojunk=False).ratio()>=.40 and len(b)<=max(30,len(a)*2):
+            if a and b and difflib.SequenceMatcher(a=a,b=b,autojunk=False).ratio()>=.60 and len(b)<=max(20,int(len(a)*1.5)) and preserves_evidence(base.text,suggestion):
                 contextual,notes=contextualize_names(suggestion,vocabulary) if vocabulary else (suggestion,())
                 return Result(contextual,("AI-assisted interpretation. Review the identifiers and behavior before copying.",*notes))
     if base.text and not _valid(base.text):
@@ -129,10 +131,10 @@ def interpret(source,*,indent_width=4,allow_ai=False,speech=False,vocabulary='')
     return Result(base.text,tuple(dict.fromkeys((*base.warnings,*semantic_warnings(base.text)))))
 
 
-def choose_transcript(primary,secondary):
+def choose_transcript(primary,secondary,vocabulary=''):
     """Compare independent ASR hypotheses; never invent missing words."""
-    first=interpret(primary,speech=True)
-    second=interpret(secondary,speech=True)
+    first=interpret(primary,speech=True,vocabulary=vocabulary)
+    second=interpret(secondary,speech=True,vocabulary=vocabulary)
     if not secondary.strip():return primary,()
     if first.text==second.text:return primary,()
     a=re.findall(r"[A-Za-z_]\w*|\d+",primary.casefold())
