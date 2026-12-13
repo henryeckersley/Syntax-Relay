@@ -1,0 +1,21 @@
+# Product acceptance: useful dictation, not decorative AI
+
+Baseline audited: 62928fd1db199d1e83cbb53c0222d1adfe5c6f4e. Core and native visual checks passed, but the three voice suites failed. Both macOS standalone packages timed out in packaged inference; Linux and Windows succeeded. Parakeet expanded benchmark produced exact ASTs for 10 of 20 synthetic utterances. This is not a human accuracy estimate.
+
+## Priorities
+1. Preserve what the person said. Never invent missing constants, comments or identifiers.
+2. Assess the whole utterance before committing. Explicit late corrections are applied to earlier references using lexical tokens, not string substitutions. Quoted text stays opaque.
+3. Do not use model inference when the deterministic result is already valid. A syntactic pass is necessary but not sufficient; uncertain output is reviewable.
+4. Minimize interruption. Hold/release, visible immediate recording state, one result, no feature dashboard. Never insert into a changed selection.
+5. Keep private audio in memory and make model downloads explicit. No automatic code execution.
+
+Research: Handy (github.com/cjpais/Handy) demonstrates local capture/recognition separation; Cursorless shows structural editing is a distinct problem from dictation. CB-Whisper (https://aclanthology.org/2024.lrec-main.262/) demonstrates rare-name recognition benefits from contextual biasing. Careless Whisper (https://doi.org/10.1145/3630106.3658996) documents hallucination risk. METR's 2025 developer study (https://arxiv.org/abs/2507.09089) demonstrates why perceived productivity cannot replace measured task completion.
+
+Attached design guidance applied: Apple-design response/predictability, interrupt-ui state before animation, Impeccable Operate-mode restraint, frontend-app-builder actual rendering and functional gates. Web marketing, decorative assets and scroll animation are not appropriate for an overlay utility.
+
+## Acceptance gates
+- Exact Python AST and separately exact literal/comment contents on held-out human recordings, including later corrections, nested blocks, unfamiliar symbols, noise and silence.
+- End-to-end elapsed time including speaking, decode, insertion, correction, and verification versus typing the same task. Do not estimate time saved from speech WPM.
+- Never silently insert uncertain output or into a different selection.
+- Test release binary, not only imports or source. Test Intel and Apple Silicon separately.
+- Real hardware measurements and user studies are required before claiming a final production-grade or time-saving product. Synthetic tests are regression evidence only.

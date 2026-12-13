@@ -31,7 +31,14 @@ def focused_target():
         if role!="AXTextArea" or subrole in ("AXSecureTextField","AXTerminal"):return None
         status,settable=Q.AXUIElementIsAttributeSettable(element,Q.kAXSelectedTextAttribute,None)
         if status or not settable:return None
-        return origin,element
+        selection=_attribute(Q,element,Q.kAXSelectedTextRangeAttribute)
+        if selection is None:return None
+        ok,span=Q.AXValueGetValue(selection,Q.kAXValueCFRangeType,None)
+        if not ok:return None
+        selected=_attribute(Q,element,Q.kAXSelectedTextAttribute)
+        # Check the exact selection, not just the field identity. Avoid replacing
+        # text or a cursor position the user moved during recognition.
+        return origin,element,(int(span.location),int(span.length)),selected
     except (ImportError,OSError,AttributeError,TypeError,ValueError):return None
 
 def insert(target,code):
@@ -40,7 +47,7 @@ def insert(target,code):
         import Quartz as Q
         from CoreFoundation import CFEqual
         current=focused_target()
-        if not current or current[0]!=target[0] or not CFEqual(current[1],target[1]):return False
+        if not current or current[0]!=target[0] or not CFEqual(current[1],target[1]) or current[2:]!=target[2:]:return False
         # Write selected text only. This cannot dispatch Return or execute code.
         return Q.AXUIElementSetAttributeValue(current[1],Q.kAXSelectedTextAttribute,code)==0
     except (ImportError,OSError,AttributeError,TypeError,ValueError):return False

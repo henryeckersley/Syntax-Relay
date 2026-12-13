@@ -244,7 +244,7 @@ class Recognizer:
         # A second model is used only where structure or technical identifiers
         # suggest uncertainty. It is never downloaded without consent.
         parsed=interpret(raw,speech=True)
-        if not (parsed.warnings or check_python_module(parsed.text) or re.search(r"\b(?:index|subscript|underscore)\b",raw,re.I)):return raw
+        if not (check_python_module(parsed.text) or re.search(r"\b(?:index|subscript)\b",raw,re.I)):return raw
         diagnostics=self.last_diagnostics
         try:
             secondary=Recognizer().transcribe(audio,'turbo',mode,vocabulary)

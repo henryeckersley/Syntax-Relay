@@ -5,6 +5,7 @@ import difflib
 import re
 from .grammar import Result,check_python_module,MAX_INPUT
 from .natural import format_natural,_protect,_depth
+from .context import extract_corrections,rename_identifiers,semantic_warnings
 
 def _normalize(source):
     protected,values,_=_protect(source)
@@ -22,6 +23,10 @@ def _normalize(source):
                 chunks.append(prefix);start=m.end();changes.append("Interpreted a pause between assignments as a line break.")
         chunks.append(line[start:])
     protected="\n".join(chunks)
+    # Recover a number fused to a subsequent assignment, not scientific notation or hex.
+    edit(r"(?<=\d)([A-Za-z_]\w*)\s*(?=(?:equals\b|=(?!=)))",r"\n\1 ","Recovered a fused assignment boundary.")
+    edit(r"\b(?:is)\s+(?=(?:greater than|less than|not equal|at least|at most)\b)","","Removed redundant spoken comparison word.")
+    edit(r"(?i:\bcolon|:)\s+(?:4|four)\s+([A-Za-z_]\w*)\s+in\s+range\b",r"colon\nfor \1 in range","Recovered a loop keyword after a block header.")
     edit(r"^\s*[,\.]\s*[,\.]+\s*(?=\w)","", "Removed stray sentence punctuation.")
     edit(r"(?<=\))\s*[,.]+\s*(?=$|\n)", "", "Removed punctuation after a completed call.")
     if re.search(r"\breturn\b",protected,re.I):
@@ -69,6 +74,9 @@ def _speech_case(source):
         key=f"RelaySpelled{len(spelled)}Z";spelled[key]=m[1].upper();return key
     protected=re.sub(r"\b(?:capital|uppercase)\s+([A-Za-z])\b",capital,protected,flags=re.I)
     protected=re.sub(r"\b[A-Z]\b",lambda m:m[0].lower(),protected)
+    # Sentence-initial ASR capitalization on ordinary assignments. Explicit
+    # case directives and all-capital constants remain protected.
+    protected=re.sub(r"(?m)(^|(?<=[.!?\n]))([ \t]*)([A-Z][a-z][a-z0-9_]*)\s+(?=equals\b)",lambda m:m[1]+m[2]+m[3].lower()+" ",protected)
     for key,value in spelled.items():protected=protected.replace(key,value)
     for key,value in values.items():protected=protected.replace(key,value)
     return protected
@@ -79,14 +87,22 @@ def _valid(value):
 def interpret(source,*,indent_width=4,allow_ai=False,speech=False):
     if len(source)>MAX_INPUT:raise ValueError("Transcript too long")
     original=source
-    if speech:source=_speech_case(source)
+    corrections=()
+    if speech:
+        source,corrections=extract_corrections(source)
+        source=_speech_case(source)
     base=format_natural(source,indent_width=indent_width)
     normalized,notes=_normalize(source)
     if notes and normalized!=source:
         alt=format_natural(normalized,indent_width=indent_width)
         if _valid(alt.text) and (not _valid(base.text) or any("comment marker" in note for note in notes)):
             base=Result(alt.text,tuple(dict.fromkeys((*alt.warnings,*notes))))
-    if allow_ai and (not _valid(base.text) or base.warnings):
+    if corrections:
+        revised,notes=rename_identifiers(base.text,corrections)
+        base=Result(revised,tuple(dict.fromkeys((*base.warnings,*notes))))
+    # Valid deterministic output is not improved by running a slow model and
+    # discarding its answer. Reserve inference for structurally incomplete speech.
+    if allow_ai and not _valid(base.text) and len(normalized)<=6000 and not corrections:
         from .local_ai import suggest
         # The structural candidate provides context for likely phonetic code words.
         try:suggestion=suggest(normalized,base.text)
@@ -103,7 +119,7 @@ def interpret(source,*,indent_width=4,allow_ai=False,speech=False):
     if base.text and not _valid(base.text):
         error=check_python_module(base.text)
         return Result(base.text,tuple(dict.fromkeys((*base.warnings,"Review Python: "+str(error)))))
-    return base
+    return Result(base.text,tuple(dict.fromkeys((*base.warnings,*semantic_warnings(base.text)))))
 
 
 def choose_transcript(primary,secondary):

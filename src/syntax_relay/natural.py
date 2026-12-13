@@ -14,6 +14,7 @@ ALIASES = (
     (r"\b(?:left|opening)\s+curly brackets?\b", "open brace"),
     (r"\b(?:right|closing)\s+curly brackets?\b", "close brace"),
     (r"\b(?:open|close)\s+brackets\b", lambda m:m[0].lower()[:-1]),
+    (r"\b(?:is)\s+(?=(?:greater than|less than|at least|at most)\b)", ""),
     (r"\b(?:is not the same as|does not equal|isn't equal to)\b", "not equals"),
     (r"\b(?:less than or equal to|at most|no more than)\b", "less than or equal to"),
     (r"\b(?:greater than or equal to|at least|no less than)\b", "greater than or equal to"),
@@ -35,6 +36,7 @@ ALIASES = (
     (r"\b(?:else if)\b", "elif"),
     (r"\b(?:new paragraph|blank line)\b", "\nRELAYBLANK\n"),
     (r"\b(?:new line|newline|line break|next line|press enter|hit enter|carriage return|enter|back\s*slash\s*(?:n|en)|slash\s*(?:n|en)|(?:n|en)\s*slash)\b|\\n", "\n"),
+    (r"\b(?:back (?:at|to) function level|back to the function body|return to function level)\b", "\nRELAYFUNCTION\n"),
     (r"\b(?:reset indent|unindent all)\b", "\nRELAYRESET\n"),
     (r"\b(?:end (?:if|for|while|function|class|try|with)|unindent|outdent|dedent)\b", "\nRELAYDEDENT\n"),
     (r"\b(?:indent|tab in)\b", "\nRELAYINDENT\n"),
@@ -260,7 +262,7 @@ def format_natural(source,*,indent_width=4):
             if pending: continue
             pass
             continue
-        if raw in {"RELAYINDENT","RELAYDEDENT","RELAYRESET","RELAYBLANK"}:
+        if raw in {"RELAYINDENT","RELAYDEDENT","RELAYRESET","RELAYBLANK","RELAYFUNCTION"}:
             if pending:chunks.extend(_split(pending));pending=""
             chunks.append(raw);continue
         # A pause inside an unfinished expression does not force a newline.
@@ -276,6 +278,11 @@ def format_natural(source,*,indent_width=4):
             if lines and lines[-1]!="":lines.append("")
             continue
         if raw=="RELAYRESET":stack.clear();level=0;auto_indent=False;continue
+        if raw=="RELAYFUNCTION":
+            for j in range(len(stack)-1,-1,-1):
+                if stack[j][0]=="def":level=stack[j][1]+1;stack=stack[:j+1];break
+            else:warnings.append("No enclosing function found for requested indentation.")
+            auto_indent=False;continue
         if raw=="RELAYDEDENT":
             if stack:stack.pop()
             level=max(0,level-1);auto_indent=False;continue

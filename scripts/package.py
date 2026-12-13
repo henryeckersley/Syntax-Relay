@@ -60,9 +60,16 @@ def main():
         run(["say","-r","145","-o",aiff,"X equals five. Print X."])
         run(["afconvert","-f","WAVE","-d","LEI16",aiff,fixture])
         report=ROOT/"build"/"relay-speech.json"
-        run([binary,"--speech-test",fixture,report],timeout=600)
+        model_dir=ROOT/"build"/"packaged-models"
+        env=dict(os.environ,SYNTAX_RELAY_MODELS=str(model_dir),PYTHONFAULTHANDLER="1")
+        run([sys.executable,"-c","from syntax_relay.speech import install_model; install_model('parakeet')"],timeout=300,env=env)
+        try:run([binary,"--speech-test",fixture,report],timeout=180,env=env)
+        except subprocess.TimeoutExpired:
+            stage=report.with_suffix(".stage")
+            print("Packaged inference stopped at:",stage.read_text() if stage.exists() else "before entrypoint",flush=True)
+            raise
         data=json.loads(report.read_text(encoding="utf-8"));print("Packaged speech:",data,flush=True)
-        if data["code"].strip().lower()!="x = 5\nprint(x)":
+        if data["code"].strip()!="x = 5\nprint(x)":
             raise RuntimeError("Packaged speech failed exact Python fixture")
     out=ROOT/"release";out.mkdir(exist_ok=True)
     name="Syntax-Relay-"+platform.system().lower()+"-"+platform.machine().lower()

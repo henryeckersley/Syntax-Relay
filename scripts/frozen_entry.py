@@ -8,17 +8,29 @@ def main():
         # Explicit release test; no user audio, no code execution.
         import json
         import os
-        from syntax_relay.speech import Recognizer,install_model
+        from syntax_relay.speech import Recognizer,installed
         from syntax_relay.file_audio import read_audio
         from syntax_relay.natural import format_natural
         fixture=Path(sys.argv[sys.argv.index("--speech-test")+1])
         report=Path(sys.argv[sys.argv.index("--speech-test")+2])
-        with tempfile.TemporaryDirectory() as tmp:
-            os.environ["SYNTAX_RELAY_MODELS"]=str(Path(tmp)/"models")
-            install_model("small.en")
-            raw=Recognizer().transcribe(read_audio(fixture),"small.en","python")
-            result=format_natural(raw)
+        # The packaging harness downloads the pinned model before invoking the
+        # frozen app. Test offline runtime, not Hugging Face transport or workers.
+        import faulthandler
+        from syntax_relay.interpret import interpret
+        faulthandler.enable()
+        faulthandler.dump_traceback_later(75,repeat=True)
+        try:
+            if not installed("parakeet"):raise RuntimeError("Packaged test needs preinstalled Parakeet")
+            report.with_suffix(".stage").write_text("decode audio",encoding="utf-8")
+            audio=read_audio(fixture)
+            report.with_suffix(".stage").write_text("load model",encoding="utf-8")
+            rec=Recognizer();rec.load("parakeet")
+            report.with_suffix(".stage").write_text("recognize",encoding="utf-8")
+            raw=rec.transcribe(audio,"parakeet","python")
+            result=interpret(raw,speech=True)
             report.write_text(json.dumps({"raw":raw,"code":result.text,"warnings":list(result.warnings)},ensure_ascii=False),encoding="utf-8")
+            report.with_suffix(".stage").write_text("complete",encoding="utf-8")
+        finally:faulthandler.cancel_dump_traceback_later()
         return 0
     if "--self-test" in sys.argv:
         import os
@@ -62,4 +74,6 @@ def main():
     return run()
 
 if __name__=="__main__":
+    import multiprocessing
+    multiprocessing.freeze_support()
     raise SystemExit(main())
