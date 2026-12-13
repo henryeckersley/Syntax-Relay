@@ -9,7 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 import objc
 import AppKit as A
 from Foundation import NSObject, NSTimer, NSMakeRect, NSMakeSize, NSURL, NSAttributedString
-from .speech import Recorder, Recognizer, MODELS, installed, install_model, MAX_SECONDS, recommended_model, model_size
+from .speech import Recorder, Recognizer, MODELS, installed, install_model, RATE, MAX_SECONDS, recommended_model, model_size
 from .settings import Settings, settings_path
 from .natural import format_natural
 from .interpret import interpret
@@ -122,7 +122,7 @@ class Relay(NSObject):
         self.events=queue.Queue();self.pool=ThreadPoolExecutor(max_workers=1)
         self.recorder=Recorder();self.recognizer=VoiceWorker();self.listener=None
         self.generation=0;self.closing=False;self.started=0.;self.hot=False;self.retry=None;self.origin=None;self.insertion_target=None;self.pending_model=None
-        self.preferences=None;self.simple_preferences=None;self.writing=False;self.edit_snapshot=None;self.device=None;self.pending_raw=None;self.previous_edit=None;self.clipboard_at_start=None;self.history=[];self.unreviewed=False;self.transcript_snapshot=None;self.capture_failed=False;self.capture_warning=None
+        self.preferences=None;self.simple_preferences=None;self.writing=False;self.edit_snapshot=None;self.device=None;self.pending_raw=None;self.previous_edit=None;self.clipboard_at_start=None;self.history=[];self.unreviewed=False;self.transcript_snapshot=None;self.capture_failed=False;self.capture_warning=None;self.last_capture_info={};self.processing_started=0.
         self.make_window();self.make_hud();self.make_menu()
         self.timer=NSTimer.timerWithTimeInterval_target_selector_userInfo_repeats_(.05,self,"tick:",None,True)
         from Foundation import NSRunLoop, NSRunLoopCommonModes
@@ -259,7 +259,7 @@ class Relay(NSObject):
         image=A.NSImage.imageWithSystemSymbolName_accessibilityDescription_("waveform","Relay")
         image.setTemplate_(True);self.item.button().setImage_(image)
         menu=A.NSMenu.alloc().initWithTitle_("Relay")
-        for title,sel in [("Open Relay / latest result","showAction:"),("Copy latest transcript","copyTranscriptAction:"),("Start / stop dictation","recordAction:"),("Cancel","cancelAction:"),("Retry recording","retryAction:"),("Improve voice recognition…","upgradeVoiceAction:"),("Improve code understanding…","upgradeAIAction:"),("Learn names from Python file…","learnNamesAction:"),("Copy latest code","copyAction:"),("Restore previous edit","restoreEditAction:"),("Open audio file…","audioAction:"),("Try an example","sampleAction:"),("Settings…","simpleSettingsAction:"),("Advanced settings…","settingsAction:"),("Quit Relay","quitAction:")]:
+        for title,sel in [("Open Relay / latest result","showAction:"),("Copy latest transcript","copyTranscriptAction:"),("Copy capture diagnostics","copyDiagnosticsAction:"),("Start / stop dictation","recordAction:"),("Cancel","cancelAction:"),("Retry recording","retryAction:"),("Improve voice recognition…","upgradeVoiceAction:"),("Improve code understanding…","upgradeAIAction:"),("Learn names from Python file…","learnNamesAction:"),("Copy latest code","copyAction:"),("Restore previous edit","restoreEditAction:"),("Open audio file…","audioAction:"),("Try an example","sampleAction:"),("Settings…","simpleSettingsAction:"),("Advanced settings…","settingsAction:"),("Quit Relay","quitAction:")]:
             m=menu.addItemWithTitle_action_keyEquivalent_(title,sel,"");m.setTarget_(self)
         self.history_menu=A.NSMenu.alloc().initWithTitle_("Recent captures")
         history_item=menu.addItemWithTitle_action_keyEquivalent_("Recent captures",None,"");history_item.setSubmenu_(self.history_menu)
@@ -290,7 +290,7 @@ class Relay(NSObject):
         else:self.progress.stopAnimation_(None)
         if idle:self.say("Ready to dictate" if installed(self.settings.model) else "First use: download a private voice model.")
         if getattr(self,"simple_preferences",None):
-            self.simple_voice.setEnabled_(idle);self.simple_done.setEnabled_(idle);self.simple_shortcut.setEnabled_(idle);self.simple_finish.setEnabled_(idle)
+            self.simple_voice.setEnabled_(idle);self.simple_done.setEnabled_(idle);self.simple_shortcut.setEnabled_(idle);self.simple_finish.setEnabled_(idle);self.simple_hold.setEnabled_(idle)
             self.simple_voice.setTitle_("Voice ready" if installed(self.settings.model) else "Set up voice")
     @objc.python_method
     def save(self):
@@ -339,19 +339,22 @@ class Relay(NSObject):
         self.retry=None;self.capture_warning=None;self.state="recording";self.started=time.monotonic();self.refresh();self.say("Listening");self.show_hud("Listening")
 
     @objc.python_method
-    def stop(self):
+    def stop(self,reason="button"):
         if self.state!="recording":return
         try:audio,overflow=self.recorder.stop()
         except Exception:audio=None;overflow=True
+        self.last_capture_info={"stop_reason":reason,"elapsed_seconds":round(time.monotonic()-self.started,2),"audio_seconds":round(len(audio)/RATE,2) if audio is not None else 0,"overflow":bool(overflow),"model":self.settings.model,"mode":self.settings.mode,"shortcut":self.settings.shortcut,"shortcut_behavior":self.settings.hotkey_behavior}
         if audio is None or not len(audio):self.capture_failed=True;self.retry=None;self.state="idle";self.refresh();self.say("Recording interrupted. Try again.");self.show_hud("Recording interrupted");return
         # PortAudio overflow may leave a useful partial recording. Preserve it
         # for review rather than throwing away the entire capture.
         if overflow:self.capture_warning="Microphone reported dropped audio. Verify the result against what you said."
+        if reason=="limit":self.capture_warning=f"Recording reached the {MAX_SECONDS}-second limit. Verify the end of the capture."
         self.retry=audio;self.state="idle";self.recognize()
     @objc.python_method
     def recognize(self):
         if self.retry is None or self.state!="idle":return
         audio=self.retry;name=self.settings.model;mode=self.settings.mode;vocab=self.settings.vocabulary
+        self.processing_started=time.monotonic()
         self.submit("processing",lambda:self.process_audio(audio,name,mode,vocab))
         self.say("Transcribing locally…");self.show_hud("Transcribing…")
 
@@ -388,20 +391,18 @@ class Relay(NSObject):
             elapsed=int(now-self.started);level=min(1.,self.recorder.level()*5)
             self.workspace_wave.level=level;self.workspace_wave.setNeedsDisplay_(True)
             self.island.tick(level,f"{elapsed//60:02d}:{elapsed%60:02d}")
-            if elapsed>=MAX_SECONDS:
-                self.stop()
-                self.capture_warning="Recording reached the 90-second limit. Verify the end of the capture."
+            if elapsed>=MAX_SECONDS:self.stop("limit")
         else:self.island.tick()
         for _ in range(100):
             try:e=self.events.get_nowait()
             except queue.Empty:break
             if e[0]=="start":
-                if self.hot and self.state=="recording" and self.settings.hotkey_behavior=="toggle":self.stop()
+                if self.hot and self.state=="recording" and self.settings.hotkey_behavior=="toggle":self.stop("second_press")
                 elif self.state=="idle":self.start(True)
                 elif self.state=="loading":self.show_hud("Preparing voice…",2)
                 elif self.state in ("processing","discarding"):self.show_hud("Transcribing…")
             elif e[0]=="stop":
-                if self.hot and self.settings.hotkey_behavior=="hold":self.stop()
+                if self.hot and self.settings.hotkey_behavior=="hold":self.stop("key_release")
             elif e[0]=="progress" and e[1]==self.generation and self.state in ("installing","installing-ai"):
                 _,_,n,t=e
                 if t>0:
@@ -409,6 +410,7 @@ class Relay(NSObject):
                     self.say(f"Downloading local components · {n} of {t} complete")
             elif e[0]=="done" and e[1]==self.generation:
                 _,_,kind,value,error=e;discard=self.state=="discarding";self.state="idle";self.refresh()
+                if kind=="processing":self.last_capture_info.update(processing_seconds=round(max(0,time.monotonic()-self.processing_started),2),outcome="cancelled" if discard else "error" if error else "completed")
                 if discard:self.retry=None;self.capture_failed=True;self.hud.orderOut_(None);continue
                 if error:
                     self.pending_model=None
@@ -532,11 +534,20 @@ class Relay(NSObject):
             value=str(self.editor.string())
             if value==self.transcript_snapshot:
                 self.raw_view=False;self.editor.setString_(self.code);self.highlight_code();self.source.setTitle_("Transcript");self.mode_label.setStringValue_("OUTPUT")
-            else:self.capture_failed=False;self.format(value)
+            else:
+                self.capture_failed=False
+                result=interpret(value,speech=True,vocabulary=self.settings.vocabulary,indent_width=self.settings.indent) if self.settings.mode=="python" else None
+                self.format(value,result)
         else:
             self.code=str(self.editor.string());self.transcript_snapshot=self.raw;self.raw_view=True;self.editor.setString_(self.raw);self.highlight_code();self.mode_label.setStringValue_("TRANSCRIPT  /  EDITABLE");self.source.setTitle_("Rebuild code")
     def sampleAction_(self,sender):
         if self.state=="idle":self.capture_failed=False;self.format("def square x\nreturn x times x")
+    def copyDiagnosticsAction_(self,sender):
+        import json
+        data=dict(self.last_capture_info)
+        data.update(state=self.state,history_count=len(self.history),retry_available=self.retry is not None,warning_count=len(self.warnings))
+        p=A.NSPasteboard.generalPasteboard();p.clearContents()
+        if p.setString_forType_(json.dumps(data,indent=2),A.NSPasteboardTypeString):self.say("Capture diagnostics copied. No audio or transcript included.")
     def copyTranscriptAction_(self,sender):
         if self.state!="idle" or not self.raw:return
         p=A.NSPasteboard.generalPasteboard();p.clearContents();p.setString_forType_(self.raw,A.NSPasteboardTypeString);self.say("Transcript copied.");self.unreviewed=False;self.item.button().setTitle_("");self.island.hide()
@@ -567,12 +578,12 @@ class Relay(NSObject):
     def simpleSettingsAction_(self,sender):
         if self.state!="idle":self.say("Finish the current operation first.");return
         if self.simple_preferences is None:
-            self.simple_preferences=A.NSWindow.alloc().initWithContentRect_styleMask_backing_defer_(rect(0,0,430,328),A.NSWindowStyleMaskTitled|A.NSWindowStyleMaskClosable,A.NSBackingStoreBuffered,False)
+            self.simple_preferences=A.NSWindow.alloc().initWithContentRect_styleMask_backing_defer_(rect(0,0,430,352),A.NSWindowStyleMaskTitled|A.NSWindowStyleMaskClosable,A.NSBackingStoreBuffered,False)
             self.simple_preferences.setTitle_("Relay");self.simple_preferences.setReleasedWhenClosed_(False);self.simple_preferences.center()
             root=A.NSVisualEffectView.alloc().initWithFrame_(rect(0,0,430,328));root.setMaterial_(A.NSVisualEffectMaterialWindowBackground);root.setBlendingMode_(A.NSVisualEffectBlendingModeBehindWindow);root.setState_(A.NSVisualEffectStateActive);self.simple_preferences.setContentView_(root)
-            put(root,label("Make Relay yours.",23,A.NSFontWeightSemibold),22,278,386,33)
-            put(root,label("A shortcut, a voice, and nothing in your way.",12,secondary=True),23,255,386,19)
-            card=put(root,Surface.alloc().initWithFrame_(rect(0,0,1,1)),22,95,386,149)
+            put(root,label("Make Relay yours.",23,A.NSFontWeightSemibold),22,302,386,33)
+            put(root,label("A shortcut, a voice, and nothing in your way.",12,secondary=True),23,279,386,19)
+            card=put(root,Surface.alloc().initWithFrame_(rect(0,0,1,1)),22,119,386,149)
             put(card,label("Shortcut",13,A.NSFontWeightMedium),14,108,123,23)
             self.simple_shortcut=put(card,A.NSPopUpButton.alloc().initWithFrame_pullsDown_(rect(0,0,1,1),False),148,105,224,29)
             self.simple_shortcut.addItemsWithTitles_([shortcut_label(x,True) for x in SHORTCUTS])
@@ -580,12 +591,15 @@ class Relay(NSObject):
             self.simple_finish=put(card,A.NSPopUpButton.alloc().initWithFrame_pullsDown_(rect(0,0,1,1),False),148,61,224,29)
             self.simple_finish.addItemsWithTitles_(["Copy to clipboard","Insert when supported","Review first"])
             self.simple_voice=put(card,button("Set up voice",self,"simpleVoiceAction:"),14,13,358,35)
-            self.simple_status=put(root,label("",11,secondary=True),23,67,384,20)
+            self.simple_hold=put(root,checkbox("Press shortcut to start / stop",self,"simpleBehaviorAction:"),23,91,384,20)
+            self.simple_status=put(root,label("",11,secondary=True),23,67,384,18)
             self.simple_done=put(root,button("Enable Relay",self,"simpleDoneAction:",primary=True),22,18,246,38)
             put(root,button("Advanced",self,"simpleAdvancedAction:"),276,18,132,38)
+        self.simple_hold.setState_(int(self.settings.hotkey_behavior=="toggle"))
         self.simple_shortcut.selectItemAtIndex_(SHORTCUTS.index(self.settings.shortcut))
         self.simple_finish.selectItemAtIndex_(1 if self.settings.insert_after else 0 if self.settings.copy_after or not self.settings.global_hotkey else 2)
         self.refresh();self.simple_preferences.makeKeyAndOrderFront_(None);app=A.NSApplication.sharedApplication();app.setActivationPolicy_(A.NSApplicationActivationPolicyRegular);app.activateIgnoringOtherApps_(True)
+    def simpleBehaviorAction_(self,sender):pass
     def simpleVoiceAction_(self,sender):
         if self.state=="idle" and not installed(self.settings.model):self.setup_voice()
     def simpleAdvancedAction_(self,sender):
@@ -594,6 +608,7 @@ class Relay(NSObject):
         if self.state!="idle":return
         if not installed(self.settings.model):self.setup_voice();return
         previous=self.settings.shortcut;self.settings.shortcut=SHORTCUTS[self.simple_shortcut.indexOfSelectedItem()]
+        self.settings.hotkey_behavior="toggle" if self.simple_hold.state() else "hold"
         choice=self.simple_finish.indexOfSelectedItem()
         self.settings.copy_after=choice in (0,1);self.settings.insert_after=choice==1
         if self.settings.insert_after and not permission(prompt=True):self.settings.insert_after=False

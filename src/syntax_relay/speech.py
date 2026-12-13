@@ -49,7 +49,7 @@ def recommended_model():
     return 'small.en' if ram>=4*1024**3 or not ram else 'base.en'
 
 RATE=16000
-MAX_SECONDS=90
+MAX_SECONDS=300
 
 
 def model_root() -> Path:
@@ -139,14 +139,15 @@ class Recorder:
     def stop(self, *, discard=False):
         with self._lock: self._accept=False
         stream,self._stream=self._stream,None
-        try:
-            if stream is not None:
-                try: stream.stop()
-                finally: stream.close()
-        finally:
-            with self._lock:
-                data=None if discard or self._buffer is None else self._buffer[:self._length].copy()
-                self._buffer=None; self._length=0
+        # Device shutdown errors must not discard samples already captured.
+        if stream is not None:
+            try:stream.stop()
+            except Exception:self._overflow=True
+            try:stream.close()
+            except Exception:self._overflow=True
+        with self._lock:
+            data=None if discard or self._buffer is None else self._buffer[:self._length].copy()
+            self._buffer=None; self._length=0
         if data is not None and len(data) and self.sample_rate!=RATE:
             from .file_audio import resample_array
             data=resample_array(data,self.sample_rate)

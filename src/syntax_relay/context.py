@@ -18,7 +18,7 @@ class Correction:
 
 # Require a sentence boundary and explicit identifier language, rather than
 # interpreting any occurrence of "replace" in a program as a command.
-_RENAME=re.compile(r"(?:^|(?<=[.\n;])|(?<=,)[ \t]*(?=actually\b))[ \t]*(?:actually[ ,]+)?(?:rename|change)\s+(?:the\s+)?(?:variable|identifier|function)\s+([A-Za-z_]\w*)\s+to\s+([A-Za-z_]\w*)[ \t]*(?=$|[.;\n])",re.I)
+_RENAME=re.compile(r"(?:^|(?<=[.\n;])|(?<=,)[ \t]*(?=actually\b))[ \t]*(?:actually[ ,]+)?(?:rename|change)\s+(?:the\s+)?(?:variable|identifier|function)\s+([A-Za-z_]\w*)\s+to\s+([A-Za-z_]\w*)[ \t]*(?=$|[.;\n)])",re.I)
 _QUOTED=re.compile(r'''(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\b(?:open quote|double quote|single quote|quote|quotation mark)\b[\s\S]*?\b(?:close quote|end quote|unquote|double quote|single quote|quote|quotation mark)\b|#[^\n]*)''',re.I)
 
 def extract_corrections(raw):
@@ -33,6 +33,9 @@ def extract_corrections(raw):
     edits=[]; spans=[]
     for m in _RENAME.finditer(masked):
         old,new=m[1],m[2]
+        # Recognizers may place an explicit correction inside a preceding call.
+        # A closing parenthesis is allowed only after a comma + actually directive.
+        if m.end()<len(masked) and masked[m.end()]==")" and not (m.start()>0 and masked[m.start()-1]=="," and re.match(r"\s*actually\b",m[0],re.I)):continue
         if keyword.iskeyword(old) or keyword.iskeyword(new) or old==new:continue
         # The match must not extend across an opaque span.
         if masked[m.start():m.end()].strip()!=raw[m.start():m.end()].strip():continue

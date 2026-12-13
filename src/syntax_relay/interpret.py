@@ -79,7 +79,7 @@ def _speech_boundaries(source):
         protected,n=re.subn(pattern,replacement,protected,flags=re.I|re.M)
         if n:notes.append(note)
     # ASR sentence punctuation at line boundaries is not Python punctuation.
-    edit(r"^[ \t]*[,.]+[ \t]*(?=(?:set|let|print|def|define|if|for|return|[A-Za-z_]\w*\s*=)\b)","","Recovered leading sentence punctuation.")
+    edit(r"^[ \t]*[,.]+[ \t]*(?=(?:set|let|print|def|define|if|for|return)\b|[A-Za-z_]\w*\s*=)","","Recovered leading sentence punctuation.")
     edit(r"(?<=\))\s*[,.]+\s*$","","Removed sentence punctuation after a call.")
     edit(r"(?<=\w)\.(?=(?:if|return|print|for|else)\s)","\n","Recovered a spoken statement boundary.")
     # Explicit function name correction followed by a stated parameter list.
@@ -95,8 +95,20 @@ def _speech_boundaries(source):
     # A conditional comma can serve as the block delimiter only if followed
     # by an explicit statement and an actual comparison.
     edit(r"^([ \t]*(?:if|elif|while)\s+[^,\n]+(?:[<>!=]|\b(?:less than|greater than|equals)\b)[^,\n]*),[ \t]*(?=(?:return|print|raise|pass|break|continue)\b)",r"\1:\n","Interpreted a comma as a block delimiter.")
+    # ASR occasionally encloses a spoken comment in the preceding print call.
+    # Require an explicit marker and a complete expression preceding it.
+    def call_comment(m):
+        try:ast.parse(m[1].strip()+")")
+        except (SyntaxError,ValueError):return m[0]
+        return m[1].rstrip()+")\n"+m[2]+" "+m[3].strip()
+    edit(r"^([ \t]*print\s*\([^()\n]+?)\s+(hashtag|hash tag|inline comment)\s+([^()\n]+)\)[ \t]*[,.]*$",call_comment,"Recovered a comment from a punctuated call.")
     # Explicit comments are separate from an immediately preceding bare call.
     edit(r"(?<=\w)[ \t]+(?=(?:hashtag|hash tag|inline comment)\b)","\n","Recovered explicit comment boundary.")
+    # In a conversational function declaration, an unconditional return is
+    # the end of that conditional branch. Infer a function-level continuation
+    # only when the next line is a distinct assignment, and require review.
+    if "Recovered conversational function declaration." in notes and not re.search(r"\b(?:dedent|unindent|outdent|back to function level|end if)\b",protected,re.I):
+        edit(r"(^[ \t]*if\b[^\n]*:\n[ \t]*return\b[^\n]*\n)(?=[ \t]*[A-Za-z_]\w*\s*(?:=(?!=)|equals\b))",r"\1back to function level\n","Inferred function-level continuation after a conditional return; verify indentation.")
     for k,v in values.items():protected=protected.replace(k,v)
     return protected,tuple(dict.fromkeys(notes))
 

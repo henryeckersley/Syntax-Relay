@@ -64,7 +64,7 @@ class VoiceWorker:
     def close(self):
         with self.lock:self.closed=True;proc=self.proc
         self._stop(proc)
-    def _request(self,header,audio=b""):
+    def _request(self,header,audio=b"",timeout=None):
         proc=self._start();out=queue.Queue(maxsize=1)
         def exchange():
             try:
@@ -73,7 +73,7 @@ class VoiceWorker:
                 out.put((read_json(proc.stdout,MAX_REPLY),None))
             except (OSError,ValueError,EOFError,TypeError) as exc:out.put((None,exc))
         thread=threading.Thread(target=exchange,daemon=True,name="relay-voice-ipc");thread.start()
-        try:reply,error=out.get(timeout=self.timeout)
+        try:reply,error=out.get(timeout=self.timeout if timeout is None else timeout)
         except queue.Empty:
             self._stop(proc)
             raise RuntimeError("Voice processing timed out. Your recording is retained; select Retry recording.") from None
@@ -89,7 +89,7 @@ class VoiceWorker:
         import numpy as np
         data=np.asarray(audio,dtype="<f4")
         if data.ndim!=1 or data.nbytes>MAX_AUDIO:raise ValueError("Recording exceeds the permitted size.")
-        reply=self._request({"op":"dictate","model":name,"mode":mode,"vocabulary":vocabulary[:500],"indent":indent_width,"bytes":data.nbytes},data.tobytes())
+        reply=self._request({"op":"dictate","model":name,"mode":mode,"vocabulary":vocabulary[:500],"indent":indent_width,"bytes":data.nbytes},data.tobytes(),timeout=max(self.timeout,min(900,60+3*len(data)/RATE)))
         warnings=tuple(str(w) for w in reply.get("warnings",()))
         self.last_diagnostics=warnings
         return Dictation(str(reply["raw"]),Result(str(reply["code"]),warnings),float(reply["recognition"]),float(reply["interpretation"]))
