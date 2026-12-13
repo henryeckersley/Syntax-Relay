@@ -102,7 +102,7 @@ def _speech_literal_warnings(raw,code):
         body=match[1].strip(" ,")
         if not body:
             warnings.append("Empty spoken quote: verify whether a short word or letter was missed.")
-        if re.search(r"\bback\s*slash\b",body,re.I) and not re.search(r"\bback\s*slash\s+(?:n|t|r|b|f|v|a|zero|backslash|quote)\b",body,re.I):
+        if re.search(r"\bback\s*slash\b",body,re.I) and not re.search(r"\bback\s*slash\s+(?:n|t|r|b|f|v|a|zero|0|backslash)\b",body,re.I):
             warnings.append("Unresolved spoken backslash inside a string; verify the escape sequence.")
     return tuple(dict.fromkeys(warnings))
 

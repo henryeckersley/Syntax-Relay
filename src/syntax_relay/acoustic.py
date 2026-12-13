@@ -8,7 +8,7 @@ import ast
 import re
 
 _QUOTE=re.compile(r"\b(?:open quote|double quote|single quote|quote|quotation mark)\s+([\s\S]*?)\b(?:close quote|end quote|unquote|double quote|single quote|quote|quotation mark)\b",re.I)
-_ESCAPE=re.compile(r"\bback\s*slash\s+(?:n|t|r|b|f|v|a|zero)\b",re.I)
+_ESCAPE=re.compile(r"\bback\s*slash\s+(?:n|t|r|b|f|v|a|zero|0|backslash)\b",re.I)
 
 def _normalized(text):
     return re.sub(r"\s+"," ",text.strip().rstrip(".").casefold())

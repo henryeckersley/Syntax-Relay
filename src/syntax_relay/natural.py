@@ -69,6 +69,9 @@ def _protect(text):
         body=re.sub(r"\s*(?:close quote|end quote|unquote|double quote|single quote|quote|quotation mark)$","",body,flags=re.I)
         body=re.sub(r"[ \t]*\b(?:back\s*slash\s*n|slash\s*n|n\s*slash)\b[ \t]*|\\n","\n",body,flags=re.I)
         body=re.sub(r"[ \t]*\b(?:back\s*slash\s*t|slash\s*t)\b[ \t]*|\\t","\t",body,flags=re.I)
+        # Explicit spoken control escapes, not arbitrary English words.
+        escapes={"r":"\r","b":"\b","f":"\f","v":"\v","a":"\a","zero":"\0","0":"\0","backslash":"\\"}
+        body=re.sub(r"[ \t]*\bback\s*slash\s+(r|b|f|v|a|zero|0|backslash)\b[ \t]*",lambda m:escapes[m[1].lower()],body,flags=re.I)
         return stash(json.dumps(body,ensure_ascii=False))
     return pattern.sub(replace,text),values,warnings
 

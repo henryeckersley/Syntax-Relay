@@ -20,3 +20,11 @@ def test_no_recovery_for_missing_letter_without_evidence():
 
 def test_normal_valid_escape_is_not_replaced():
     assert escape_recovery("s equals quote one backslash n two unquote","s equals quote one backslash t two unquote") is None
+
+
+def test_control_escape_directives_are_real_python_values():
+    import ast
+    for name,value in {"r":"\r","b":"\b","f":"\f","v":"\v","a":"\a","zero":"\0","0":"\0","backslash":"\\"}.items():
+        r=interpret(f"message equals quote left backslash {name} right unquote",speech=True)
+        assert ast.parse(r.text).body[0].value.value=="left"+value+"right"
+        assert not any("Unresolved spoken backslash" in w for w in r.warnings)
