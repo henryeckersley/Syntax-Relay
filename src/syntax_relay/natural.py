@@ -31,7 +31,7 @@ ALIASES = (
     (r"\b(?:logical and)\b", "and"),
     (r"\b(?:logical or)\b", "or"),
     (r"\b(?:for each)\b", "for"),
-    (r"\b(?:define a function|define function|function named|function called)\b", "def"),
+    (r"\b(?:define (?:a|the) function(?: called| named)?|define function(?: called| named)?|function named|function called)\b", "def"),
     (r"\b(?:otherwise|elsewise)\b", "else"),
     (r"\b(?:else if)\b", "elif"),
     (r"\b(?:new paragraph|blank line)\b", "\nRELAYBLANK\n"),
@@ -111,6 +111,8 @@ def _split(line):
         left=line[start:m.start()].strip(); right=line[m.start():].strip(); word=m[0].lower()
         if HEADER.match(left): left=re.sub(r"\s+then$","",left.rstrip(",.").rstrip(),flags=re.I)
         elif left.endswith("."): left=left[:-1].rstrip()
+        if word=="for" and re.match(r"^(?:set|let)\s+\w+\s+(?:to|equals)\s+(?:\d+|zero|one|two|three|four|five|six|seven|eight|nine|ten)$",left,re.I) and re.match(r"^for\s+\w+\s+in\s+",right,re.I):
+            parts.append(left);start=m.start();continue
         if word=="print" and left.endswith(",") and re.search(r"(?:=|\bequals\b)",left,re.I) and _depth(left)==0 and not re.match(r"^print\s*\(",right,re.I):
             parts.append(left[:-1].rstrip());start=m.start();continue
         if word=="print" and re.search(r"(?:=|\bequals\b)",left,re.I) and re.search(r"\d\s*[-–—]\s*$",left) and not re.match(r"^print\s*\(",right,re.I):

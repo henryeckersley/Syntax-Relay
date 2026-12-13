@@ -18,7 +18,7 @@ class Correction:
 
 # Require a sentence boundary and explicit identifier language, rather than
 # interpreting any occurrence of "replace" in a program as a command.
-_RENAME=re.compile(r"(?:^|(?<=[.\n;]))[ \t]*(?:actually[ ,]+)?(?:rename|change)\s+(?:the\s+)?(?:variable|identifier|function)\s+([A-Za-z_]\w*)\s+to\s+([A-Za-z_]\w*)[ \t]*(?=$|[.;\n])",re.I)
+_RENAME=re.compile(r"(?:^|(?<=[.\n;])|(?<=,)[ \t]*(?=actually\b))[ \t]*(?:actually[ ,]+)?(?:rename|change)\s+(?:the\s+)?(?:variable|identifier|function)\s+([A-Za-z_]\w*)\s+to\s+([A-Za-z_]\w*)[ \t]*(?=$|[.;\n])",re.I)
 _QUOTED=re.compile(r'''(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\b(?:open quote|double quote|single quote|quote|quotation mark)\b[\s\S]*?\b(?:close quote|end quote|unquote|double quote|single quote|quote|quotation mark)\b|#[^\n]*)''',re.I)
 
 def extract_corrections(raw):
@@ -38,6 +38,7 @@ def extract_corrections(raw):
         if masked[m.start():m.end()].strip()!=raw[m.start():m.end()].strip():continue
         edits.append(Correction(old,new));spans.append((m.start(),m.end()))
     for start,end in reversed(spans):
+        if start>0 and raw[start-1]==",":start-=1
         if end<len(raw) and raw[end] in ".;":end+=1
         raw=raw[:start]+raw[end:]
     return raw,tuple(edits)

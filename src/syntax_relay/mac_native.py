@@ -388,7 +388,9 @@ class Relay(NSObject):
             elapsed=int(now-self.started);level=min(1.,self.recorder.level()*5)
             self.workspace_wave.level=level;self.workspace_wave.setNeedsDisplay_(True)
             self.island.tick(level,f"{elapsed//60:02d}:{elapsed%60:02d}")
-            if elapsed>=MAX_SECONDS:self.stop()
+            if elapsed>=MAX_SECONDS:
+                self.stop()
+                self.capture_warning="Recording reached the 90-second limit. Verify the end of the capture."
         else:self.island.tick()
         for _ in range(100):
             try:e=self.events.get_nowait()

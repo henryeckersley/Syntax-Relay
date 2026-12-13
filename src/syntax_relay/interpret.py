@@ -3,6 +3,7 @@ from __future__ import annotations
 import ast
 import difflib
 import re
+import keyword
 from .grammar import Result,check_python_module,MAX_INPUT
 from .natural import format_natural,_protect,_depth
 from .context import extract_corrections,rename_identifiers,semantic_warnings,contextualize_names,apply_structure_corrections,preserves_evidence
@@ -65,6 +66,40 @@ def _normalize(source):
     for key,value in values.items():protected=protected.replace(key,value)
     return protected,changes
 
+def _speech_boundaries(source):
+    """Normalize mixed ASR punctuation and explicit conversational signatures.
+
+    Protect literal values first. Never infer a missing identifier or parameter
+    from a test's expected answer.
+    """
+    protected,values,_=_protect(source)
+    notes=[]
+    def edit(pattern,replacement,note):
+        nonlocal protected
+        protected,n=re.subn(pattern,replacement,protected,flags=re.I|re.M)
+        if n:notes.append(note)
+    # ASR sentence punctuation at line boundaries is not Python punctuation.
+    edit(r"^[ \t]*[,.]+[ \t]*(?=(?:set|let|print|def|define|if|for|return|[A-Za-z_]\w*\s*=)\b)","","Recovered leading sentence punctuation.")
+    edit(r"(?<=\))\s*[,.]+\s*$","","Removed sentence punctuation after a call.")
+    edit(r"(?<=\w)\.(?=(?:if|return|print|for|else)\s)","\n","Recovered a spoken statement boundary.")
+    # Explicit function name correction followed by a stated parameter list.
+    header=r"^\s*(?:define\s+(?:a|the)\s+function|define\s+function|def)\s+(?:called\s+|named\s+)?([A-Za-z_]\w*(?:[ \t]+[A-Za-z_]\w*)*)[ \t]*[.,\n]+[ \t]*(?:actually[ ,]+(?:call it|name it)\s+([A-Za-z_]\w*)[ \t]*[.,\n]+[ \t]*)?(?:it\s+)?(?:takes|has)\s+(?:(\d+|one|two|three|four|five)\s+)?(?:parameters?|arguments?)\s*[:,]?\s+([A-Za-z_]\w*(?:(?:\s*,\s*|\s+and\s+)[A-Za-z_]\w*)*)\s*(?:[.:;\n]+|$)"
+    def signature(m):
+        name=m[2] or "_".join(m[1].lower().split()).replace("_underscore_","_")
+        names=re.split(r"\s*,\s*|\s+and\s+",m[4],flags=re.I)
+        count={"one":1,"two":2,"three":3,"four":4,"five":5}.get((m[3] or "").lower())
+        if m[3] and m[3].isdigit():count=int(m[3])
+        if (count is not None and count!=len(names)) or len(set(names))!=len(names) or any(keyword.iskeyword(x) or not x.isidentifier() for x in [name,*names]):return m[0]
+        return "def "+name+"("+", ".join(names)+"):\n"
+    edit(header,signature,"Recovered conversational function declaration.")
+    # A conditional comma can serve as the block delimiter only if followed
+    # by an explicit statement and an actual comparison.
+    edit(r"^([ \t]*(?:if|elif|while)\s+[^,\n]+(?:[<>!=]|\b(?:less than|greater than|equals)\b)[^,\n]*),[ \t]*(?=(?:return|print|raise|pass|break|continue)\b)",r"\1:\n","Interpreted a comma as a block delimiter.")
+    # Explicit comments are separate from an immediately preceding bare call.
+    edit(r"(?<=\w)[ \t]+(?=(?:hashtag|hash tag|inline comment)\b)","\n","Recovered explicit comment boundary.")
+    for k,v in values.items():protected=protected.replace(k,v)
+    return protected,tuple(dict.fromkeys(notes))
+
 def _speech_case(source):
     """Case is not audible unless explicitly spoken.
 
@@ -104,6 +139,11 @@ def _speech_literal_warnings(raw,code):
             warnings.append("Empty spoken quote: verify whether a short word or letter was missed.")
         if re.search(r"\bback\s*slash\b",body,re.I) and not re.search(r"\bback\s*slash\s+(?:n|t|r|b|f|v|a|zero|0|backslash)\b",body,re.I):
             warnings.append("Unresolved spoken backslash inside a string; verify the escape sequence.")
+    try:
+        for node in ast.walk(ast.parse(code)):
+            if isinstance(node,ast.Constant) and isinstance(node.value,str) and re.search(r"\bback\s*slash\b",node.value,re.I):
+                warnings.append("Unresolved spoken backslash inside a string; verify the escape sequence.")
+    except (SyntaxError,ValueError):pass
     return tuple(dict.fromkeys(warnings))
 
 def _valid(value):
@@ -112,10 +152,11 @@ def _valid(value):
 def interpret(source,*,indent_width=4,allow_ai=False,speech=False,vocabulary=''):
     if len(source)>MAX_INPUT:raise ValueError("Transcript too long")
     original=source
-    corrections=();structure_notes=()
+    corrections=();structure_notes=();boundary_notes=()
     if speech:
         source,structure_notes=apply_structure_corrections(source)
         source,corrections=extract_corrections(source)
+        source,boundary_notes=_speech_boundaries(source)
         source=_speech_case(source)
     base=format_natural(source,indent_width=indent_width)
     normalized,notes=_normalize(source)
@@ -123,7 +164,7 @@ def interpret(source,*,indent_width=4,allow_ai=False,speech=False,vocabulary='')
         alt=format_natural(normalized,indent_width=indent_width)
         if _valid(alt.text) and (not _valid(base.text) or any("comment marker" in note for note in notes)):
             base=Result(alt.text,tuple(dict.fromkeys((*alt.warnings,*notes))))
-    if structure_notes:base=Result(base.text,tuple(dict.fromkeys((*base.warnings,*structure_notes))))
+    if structure_notes or boundary_notes:base=Result(base.text,tuple(dict.fromkeys((*base.warnings,*structure_notes,*boundary_notes))))
     if corrections:
         revised,notes=rename_identifiers(base.text,corrections)
         base=Result(revised,tuple(dict.fromkeys((*base.warnings,*notes))))
