@@ -49,6 +49,7 @@ def main():
     parser.add_argument("--output",default="voice-quality.json")
     parser.add_argument("--expanded",action="store_true",help="Also test user-requested comments, lists, arithmetic and branches")
     parser.add_argument("--dual",action="store_true",help="Test the actual desktop two-engine pipeline")
+    parser.add_argument("--production",action="store_true",help="Use production retry policy without automatically installing Turbo")
     parser.add_argument("--context-suite",action="store_true",help="Test longer complete utterances and late corrections")
     args=parser.parse_args()
     install_model(args.model)
@@ -78,7 +79,7 @@ def main():
             for voice,speed,paused in [("en-us",140,False),("en-gb",155,True)]:
                 audio=synthesize(directory,phrases,voice,speed,paused)
                 start=time.monotonic()
-                outcome=dictate(rec,audio,args.model,"python",allow_ai=False,dual=args.dual)
+                outcome=dictate(rec,audio,args.model,"python",allow_ai=False,dual=args.dual or args.production)
                 raw=outcome.transcript;result=outcome.result
                 ok=equivalent(result.text,expected)
                 if label=='comment':ok=ok and '# keep the original value' in result.text.lower()

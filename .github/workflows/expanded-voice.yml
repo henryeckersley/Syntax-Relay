@@ -31,7 +31,7 @@ jobs:
           python -m pip install --only-binary=:all: '.[speech]'
       - name: Run exact Python and comment tests
         run: |
-          python qa/voice_quality.py --model ${{ matrix.model }} --expanded --output quality.json
+          python qa/voice_quality.py --model ${{ matrix.model }} --production --expanded --output quality.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:

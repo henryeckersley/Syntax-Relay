@@ -239,9 +239,20 @@ class Recognizer:
         self._name=name
     def transcribe_best(self,audio,name='small.en',mode='python',vocabulary=''):
         raw=self.transcribe(audio,name,mode,vocabulary)
-        if name!='parakeet' or mode!='python' or not raw or not installed('turbo') or len(audio)>RATE*25:return raw
+        if name!='parakeet' or mode!='python' or not raw or len(audio)>RATE*25:return raw
         from .interpret import interpret,choose_transcript
         from .grammar import check_python_module
+        from .acoustic import escape_recovery,respeed
+        parsed=interpret(raw,speech=True,vocabulary=vocabulary)
+        if len(audio)<=RATE*12 and any("Unresolved spoken backslash" in w for w in parsed.warnings):
+            diagnostics=self.last_diagnostics
+            alternative=self.transcribe(respeed(audio,.88),name,mode,vocabulary)
+            recovered=escape_recovery(raw,alternative,vocabulary=vocabulary)
+            self.last_diagnostics=diagnostics
+            if recovered:
+                self.last_diagnostics+=("Recovered a spoken escape from a second acoustic pass; verify the string.",)
+                return recovered
+        if not installed('turbo'):return raw
         # A second model is used only where structure or technical identifiers
         # suggest uncertainty. It is never downloaded without consent.
         parsed=interpret(raw,speech=True,vocabulary=vocabulary)
