@@ -122,7 +122,7 @@ class Relay(NSObject):
         self.events=queue.Queue();self.pool=ThreadPoolExecutor(max_workers=1)
         self.recorder=Recorder();self.recognizer=Recognizer();self.listener=None
         self.generation=0;self.closing=False;self.started=0.;self.hot=False;self.retry=None;self.origin=None;self.insertion_target=None;self.pending_model=None
-        self.preferences=None;self.simple_preferences=None;self.writing=False;self.edit_snapshot=None;self.device=None;self.pending_raw=None;self.previous_edit=None;self.clipboard_at_start=None
+        self.preferences=None;self.simple_preferences=None;self.writing=False;self.edit_snapshot=None;self.device=None;self.pending_raw=None;self.previous_edit=None;self.clipboard_at_start=None;self.history=[];self.unreviewed=False;self.transcript_snapshot=None
         self.make_window();self.make_hud();self.make_menu()
         self.timer=NSTimer.scheduledTimerWithTimeInterval_target_selector_userInfo_repeats_(.05,self,"tick:",None,True)
         self.refresh()
@@ -210,8 +210,43 @@ class Relay(NSObject):
         self.island=Island();self.hud=self.island.panel
     @objc.python_method
     def show_hud(self,message,seconds=0):
-        review=message.startswith(("Not copied","Copied · review","Review in Relay","Review transcript"))
-        self.island.show(message,max(seconds,6) if review else seconds,on_review=(lambda:self.showAction_(None)) if review else None)
+        review=message.startswith(("Not copied","Copied · review","Review in Relay","Review transcript","Code ready","Could not finish","No speech","Microphone unavailable","Recording interrupted"))
+        busy=self.state in ("processing","discarding")
+        if review:self.unreviewed=True
+        self.island.show(message,0 if review or busy else seconds,on_review=self.open_review if review else None)
+        if getattr(self,"item",None):
+            self.item.button().setTitle_(" •" if self.unreviewed else "")
+
+    @objc.python_method
+    def open_review(self):
+        self.showAction_(None)
+
+    @objc.python_method
+    def remember_result(self,raw,prepared):
+        # Keep the last ten completed captures in RAM only. Never save to disk.
+        self.history.append((raw,prepared))
+        del self.history[:-10]
+        self.rebuild_history_menu()
+
+    @objc.python_method
+    def rebuild_history_menu(self):
+        if not getattr(self,"history_menu",None):return
+        self.history_menu.removeAllItems()
+        for i in range(len(self.history)-1,-1,-1):
+            item=self.history_menu.addItemWithTitle_action_keyEquivalent_(f"Capture {len(self.history)-i} (most recent first)","historyAction:","")
+            item.setTarget_(self);item.setTag_(i)
+        if not self.history:
+            item=self.history_menu.addItemWithTitle_action_keyEquivalent_("No completed captures",None,"")
+            item.setEnabled_(False)
+
+    def historyAction_(self,sender):
+        if self.state!="idle":return
+        i=sender.tag()
+        if not 0<=i<len(self.history):return
+        raw,result=self.history[i]
+        self.previous_edit=(self.raw,self.code,self.raw_view,str(self.editor.string()),list(self.warnings))
+        self.format(raw,result);self.showAction_(None)
+        self.say("Recovered capture. Copy when ready.")
 
     @objc.python_method
     def make_menu(self):
@@ -219,9 +254,11 @@ class Relay(NSObject):
         image=A.NSImage.imageWithSystemSymbolName_accessibilityDescription_("waveform","Relay")
         image.setTemplate_(True);self.item.button().setImage_(image)
         menu=A.NSMenu.alloc().initWithTitle_("Relay")
-        for title,sel in [("Open Relay","showAction:"),("Start / stop dictation","recordAction:"),("Cancel","cancelAction:"),("Retry recording","retryAction:"),("Improve voice recognition…","upgradeVoiceAction:"),("Improve code understanding…","upgradeAIAction:"),("Learn names from Python file…","learnNamesAction:"),("Copy latest code","copyAction:"),("Restore previous edit","restoreEditAction:"),("Open audio file…","audioAction:"),("Settings…","simpleSettingsAction:"),("Advanced settings…","settingsAction:"),("Quit Relay","quitAction:")]:
+        for title,sel in [("Open Relay / latest result","showAction:"),("Copy latest transcript","copyTranscriptAction:"),("Start / stop dictation","recordAction:"),("Cancel","cancelAction:"),("Retry recording","retryAction:"),("Improve voice recognition…","upgradeVoiceAction:"),("Improve code understanding…","upgradeAIAction:"),("Learn names from Python file…","learnNamesAction:"),("Copy latest code","copyAction:"),("Restore previous edit","restoreEditAction:"),("Open audio file…","audioAction:"),("Settings…","simpleSettingsAction:"),("Advanced settings…","settingsAction:"),("Quit Relay","quitAction:")]:
             m=menu.addItemWithTitle_action_keyEquivalent_(title,sel,"");m.setTarget_(self)
-        self.item.setMenu_(menu)
+        self.history_menu=A.NSMenu.alloc().initWithTitle_("Recent captures")
+        history_item=menu.addItemWithTitle_action_keyEquivalent_("Recent captures",None,"");history_item.setSubmenu_(self.history_menu)
+        self.rebuild_history_menu();self.item.setMenu_(menu)
         main=A.NSMenu.alloc().initWithTitle_("Main");app=A.NSMenuItem.alloc().init();main.addItem_(app)
         am=A.NSMenu.alloc().initWithTitle_("Relay")
         for title,sel,key in [("Settings…","simpleSettingsAction:",","),("Open audio file…","audioAction:","o"),("Quit Relay","quitAction:","q")]:
@@ -301,7 +338,7 @@ class Relay(NSObject):
         if self.state!="recording":return
         try:audio,overflow=self.recorder.stop()
         except Exception:audio=None;overflow=True
-        if audio is None or overflow:self.state="idle";self.refresh();self.say("Recording interrupted. Try again.");self.hud.orderOut_(None);return
+        if audio is None or overflow:self.state="idle";self.refresh();self.say("Recording interrupted. Try again.");self.show_hud("Recording interrupted");return
         self.retry=audio;self.state="idle";self.recognize()
     @objc.python_method
     def recognize(self):
@@ -342,7 +379,7 @@ class Relay(NSObject):
                 if self.hot and self.state=="recording" and self.settings.hotkey_behavior=="toggle":self.stop()
                 elif self.state=="idle":self.start(True)
                 elif self.state=="loading":self.show_hud("Preparing voice…",2)
-                elif self.state in ("processing","discarding"):self.show_hud("Finishing previous capture…",2)
+                elif self.state in ("processing","discarding"):self.show_hud("Transcribing…")
             elif e[0]=="stop":
                 if self.hot and self.settings.hotkey_behavior=="hold":self.stop()
             elif e[0]=="progress" and e[1]==self.generation and self.state in ("installing","installing-ai"):
@@ -370,6 +407,7 @@ class Relay(NSObject):
                     if self.edit_snapshot is not None and self.edit_snapshot.strip() and self.edit_snapshot!=(self.raw if self.raw_view else self.code):
                         self.previous_edit=(self.raw,self.code,self.raw_view,self.edit_snapshot,list(self.warnings))
                     self.pending_raw=None
+                    self.remember_result(value,prepared)
                     try:self.format(value,prepared)
                     except Exception as exc:self.say("Review transcript: "+str(exc));self.raw=value;self.raw_view=True;self.editor.setString_(value);self.show_hud("Review transcript",3);continue
                     self.warnings=list(dict.fromkeys((*self.warnings,*self.recognizer.last_diagnostics)))
@@ -380,10 +418,12 @@ class Relay(NSObject):
                         self.copyAction_(None);self.show_hud("Copied · review" if self.warnings else "Copied · ⌘ V",2.5)
                     else:
                         needs_review=bool(self.warnings or (self.hot and (self.settings.copy_after or self.settings.insert_after)))
-                        self.show_hud("Not copied · review" if needs_review else "Code ready",3)
+                        self.show_hud("Not copied · review" if needs_review else "Code ready")
 
     def showAction_(self,sender):
         app=A.NSApplication.sharedApplication();app.setActivationPolicy_(A.NSApplicationActivationPolicyRegular);app.activateIgnoringOtherApps_(True);self.window.makeKeyAndOrderFront_(None)
+        if self.state=="idle":
+            self.unreviewed=False;self.item.button().setTitle_("");self.island.hide()
     def recordAction_(self,sender):
         if self.state=="recording":self.stop()
         elif self.state=="idle":self.start()
@@ -459,16 +499,22 @@ class Relay(NSObject):
             if a.runModal()!=A.NSAlertFirstButtonReturn:return
             value=self.pending_raw;self.pending_raw=None;self.raw=value;self.raw_view=True;self.editor.setString_(value);self.highlight_code();self.mode_label.setStringValue_("TRANSCRIPT  /  EDITABLE");self.source.setTitle_("Rebuild code");return
         if self.raw_view:
-            self.format(str(self.editor.string()))
+            value=str(self.editor.string())
+            if value==self.transcript_snapshot:
+                self.raw_view=False;self.editor.setString_(self.code);self.highlight_code();self.source.setTitle_("Transcript");self.mode_label.setStringValue_("OUTPUT")
+            else:self.format(value)
         else:
-            self.code=str(self.editor.string());self.raw_view=True;self.editor.setString_(self.raw);self.highlight_code();self.mode_label.setStringValue_("TRANSCRIPT  /  EDITABLE");self.source.setTitle_("Rebuild code")
+            self.code=str(self.editor.string());self.transcript_snapshot=self.raw;self.raw_view=True;self.editor.setString_(self.raw);self.highlight_code();self.mode_label.setStringValue_("TRANSCRIPT  /  EDITABLE");self.source.setTitle_("Rebuild code")
     def sampleAction_(self,sender):
         if self.state=="idle":self.format("def square x\nreturn x times x")
+    def copyTranscriptAction_(self,sender):
+        if self.state!="idle" or not self.raw:return
+        p=A.NSPasteboard.generalPasteboard();p.clearContents();p.setString_forType_(self.raw,A.NSPasteboardTypeString);self.say("Transcript copied.");self.unreviewed=False;self.item.button().setTitle_("");self.island.hide()
     def copyAction_(self,sender):
         if self.state!="idle" or self.raw_view:return
         code=str(self.editor.string())
         if code:
-            p=A.NSPasteboard.generalPasteboard();p.clearContents();p.setString_forType_(code,A.NSPasteboardTypeString);self.say("Copied. Paste into your editor.")
+            p=A.NSPasteboard.generalPasteboard();p.clearContents();p.setString_forType_(code,A.NSPasteboardTypeString);self.say("Copied. Paste into your editor.");self.unreviewed=False;self.item.button().setTitle_("");self.island.hide()
     def audioAction_(self,sender):
         if self.state!="idle":return
         if not installed(self.settings.model):self.setup_voice();return

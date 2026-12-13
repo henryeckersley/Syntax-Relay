@@ -36,14 +36,18 @@ class Capsule(A.NSView):
         ink=A.NSColor.whiteColor()
         accent=A.NSColor.colorWithSRGBRed_green_blue_alpha_(.72,.97,.83,1)
         accent.setFill()
-        processing=self.message in ("Transcribing…","Interpreting…","Preparing…")
+        processing=self.message in ("Transcribing…","Interpreting…","Preparing…","Preparing voice…")
         for i in range(7):
             shape=.48+.52*abs(math.sin(i*.87+self.phase)) if not reduced_motion() else .65
             amount=min(1.,max(0.,self.level))*23*shape if self.active else (9*shape if processing else 3)
             bh=4+amount
             A.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(rect(19+i*5.5,(h-bh)/2,3,bh),1.5,1.5).fill()
         text=self.message
-        if self.on_review:text="Review code ›" if text.startswith("Not copied") else "Copied · review ›" if text.startswith("Copied") else "Review code ›"
+        if self.on_review:
+            if text.startswith("Not copied"):text="Review · not copied ›"
+            elif text.startswith("Copied"):text="Copied · review ›"
+            elif text.startswith(("No speech","Could not finish","Microphone unavailable","Recording interrupted")):text=text.split(" · ")[0]+" ›"
+            else:text="Open result ›"
         self.draw_text(text,68,WIDTH-80-(43 if self.elapsed else 0),13,A.NSFontWeightMedium,ink)
         if self.elapsed:
             tone=A.NSColor.colorWithWhite_alpha_(1,.68)

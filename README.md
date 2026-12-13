@@ -140,3 +140,7 @@ The native Mac interface registers its selected global shortcut with the operati
 ### Overlay-first Mac use
 
 After updating and running `sh scripts/install.sh --launch`, Relay is also available in your user Applications folder (`~/Applications/Relay.app`). This is a source-backed launcher, not a standalone bundled runtime. Close older Relay processes before updating. Enable global dictation and copy in Settings once. F8 is the new default (Fn+F8 if your keyboard treats F8 as media); choose Control+Space or the original chord if the OS reserves it. Configured launches stay in the menu bar. Optional direct insertion requires explicit Accessibility permission and is restricted to unchanged focused editable text areas in supported editors; elsewhere copy/paste remains the safe fallback.
+
+### Recovering a result on Mac
+
+A result that needs review stays visible until opened. Click the island or menu-bar waveform to open the latest result. Recent captures holds up to ten completed captures in memory, including raw transcript and interpreted code. Retry recording uses the last audio still in memory. Quit/restart clears this session history; no audio or transcripts are written to disk. A dot beside the menu-bar waveform indicates an unread result or error.

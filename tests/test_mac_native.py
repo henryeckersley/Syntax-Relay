@@ -31,6 +31,20 @@ def test_native_workspace(tmp_path,monkeypatch):
         assert relay.island.content.message=="Listening"
         relay.show_hud("Not copied · review",3)
         assert not relay.hud.ignoresMouseEvents()
+        assert relay.island.deadline==0
+        relay.show_hud("Could not finish",3)
+        assert relay.island.deadline==0
+        assert not relay.hud.ignoresMouseEvents()
+        relay.state="processing";relay.show_hud("Transcribing…",2);assert relay.island.deadline==0
+        relay.state="idle"
+        from syntax_relay.grammar import Result
+        relay.remember_result("x equals five",Result("x = 5"))
+        relay.remember_result("y equals ten",Result("y = 10"))
+        assert len(relay.history)==2
+        relay.historyAction_(relay.history_menu.itemAtIndex_(1))
+        assert str(relay.editor.string())=="x = 5"
+        relay.sourceAction_(None);relay.sourceAction_(None)
+        assert str(relay.editor.string())=="x = 5"
         relay.show_hud("Listening")
         assert relay.hud.ignoresMouseEvents()
         assert relay.island.content.superview() is not None or relay.hud.contentView()==relay.island.content
