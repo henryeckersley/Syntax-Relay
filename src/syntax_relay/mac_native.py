@@ -680,12 +680,11 @@ def run(show=False):
         print("Relay is already running. Use its menu-bar icon.");lock.close();return 0
     app=A.NSApplication.sharedApplication();app.setActivationPolicy_(A.NSApplicationActivationPolicyRegular);app.setApplicationIconImage_(brand_image())
     relay=Relay.alloc().init().setup()
-    if show:
-        if installed(relay.settings.model) and relay.settings.global_hotkey:relay.showAction_(None)
-        else:relay.simpleSettingsAction_(None)
+    if show:relay.showAction_(None)
     elif installed(relay.settings.model) and relay.settings.global_hotkey:
         app.setActivationPolicy_(A.NSApplicationActivationPolicyAccessory)
         relay.show_hud("Preparing voice…" if relay.state=="loading" else "Relay ready · "+shortcut_label(relay.settings.shortcut,True),2.5)
-    else:relay.simpleSettingsAction_(None)
+    elif relay.state=="idle":relay.simpleSettingsAction_(None)
+    else:relay.showAction_(None)
     try:app.run();return 0
     finally:lock.close()

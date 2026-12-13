@@ -122,7 +122,7 @@ def install_mac_launcher(binary, applications=None):
         # Retain the venv path (resolving its Python symlink would bypass the venv).
         absolute=Path(binary).absolute()
         launcher=macos/"Relay"
-        launcher.write_text("#!/bin/sh\ncd "+shlex.quote(str(ROOT))+"\nexec "+shlex.quote(str(absolute))+" -m syntax_relay.cli app\n",encoding="utf-8")
+        launcher.write_text("#!/bin/sh\ncd "+shlex.quote(str(ROOT))+"\nexec "+shlex.quote(str(absolute))+" -m syntax_relay.cli app --show\n",encoding="utf-8")
         launcher.chmod(0o755)
         info={"CFBundleIdentifier":"org.syntaxrelay.source","CFBundleName":"Relay","CFBundleDisplayName":"Relay","CFBundleExecutable":"Relay","CFBundlePackageType":"APPL","CFBundleVersion":"1","CFBundleShortVersionString":"0.2.0","LSMinimumSystemVersion":"13.0","LSUIElement":True,"NSMicrophoneUsageDescription":"Relay records your microphone only when you explicitly request dictation."}
         (contents/"Info.plist").write_bytes(plistlib.dumps(info))
