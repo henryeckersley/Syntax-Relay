@@ -99,6 +99,8 @@ def install(bootstrap=False, core=False):
         run([binary, "-c", "import sounddevice as sd; print(sd.query_devices())"], timeout=30)
     except (OSError, subprocess.SubprocessError):
         print("Microphone backend unavailable. Text formatting and audio-file transcription remain available. Check system audio services and permissions.", file=sys.stderr, flush=True)
+    if sys.platform=="darwin":
+        run([binary,"-c","from syntax_relay import mac_native, voice_worker; print('Native application imports verified.')"],timeout=60)
     print("[5/5] Installation checks passed. Relay is ready to open.", flush=True)
     return binary
 
@@ -149,8 +151,13 @@ def main(argv=None):
         if args.launch:
             if sys.platform=="darwin":
                 app=install_mac_launcher(binary)
-                print("Relay is available in your user Applications folder: "+str(app),flush=True)
-                return subprocess.call(["/usr/bin/open",str(app)],cwd=str(ROOT))
+                print("Finder launcher: "+str(app),flush=True)
+                print("Application runtime: "+str(binary),flush=True)
+                print("Opening Relay directly so any startup error is visible. Leave this Terminal window open while Relay runs.",flush=True)
+                status=subprocess.call([str(binary),"-m","syntax_relay.cli","app","--show"],cwd=str(ROOT))
+                if status:
+                    print("Relay exited with status "+str(status)+". Installation is retained; see the startup error above.",file=sys.stderr,flush=True)
+                return status
             return subprocess.call([str(binary), "-m", "syntax_relay.cli", "app"], cwd=str(ROOT))
         print("Launch using: " + str(binary) + (" -m syntax_relay.cli format --help" if args.core else " -m syntax_relay.cli app"))
         return 0

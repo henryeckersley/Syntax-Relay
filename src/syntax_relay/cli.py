@@ -10,7 +10,7 @@ from .pipeline import dictate
 def main(argv=None):
     parser=argparse.ArgumentParser(prog='syntax-relay',description='Local speech and spoken syntax.')
     sub=parser.add_subparsers(dest='command')
-    app=sub.add_parser('app',help='Launch desktop workspace'); app.add_argument('--classic',action='store_true',help='Use the cross-platform compatibility interface')
+    app=sub.add_parser('app',help='Launch desktop workspace'); app.add_argument('--classic',action='store_true',help='Use the cross-platform compatibility interface'); app.add_argument('--show',action='store_true',help='Open the Mac window on launch, rather than only the menu bar')
     ai=sub.add_parser("install-interpreter",help="Download optional local code interpretation model and runtime")
     model=sub.add_parser('install-model',help='Explicitly download recognition model'); model.add_argument('name',choices=MODELS)
     fmt=sub.add_parser('format',help='Format text or stdin without a speech model'); fmt.add_argument('text',nargs='?'); fmt.add_argument('--mode',choices=['python','generic','text'],default='python'); fmt.add_argument('--indent',type=int,default=4); fmt.add_argument('--natural',action='store_true',help='Infer spoken Python statement boundaries and indentation'); check=fmt.add_mutually_exclusive_group(); check.add_argument('--check',action='store_true',help='Parse a Python snippet'); check.add_argument('--check-module',action='store_true',help='Compile a complete Python module without executing it')
@@ -20,6 +20,7 @@ def main(argv=None):
         if args.command in (None,'app'):
             if sys.platform=='darwin' and not getattr(args,'classic',False):
                 from .mac_native import run
+                return run(show=getattr(args,'show',False))
             else:
                 from .desktop import run
             return run()

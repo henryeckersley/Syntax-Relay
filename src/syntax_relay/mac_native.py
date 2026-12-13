@@ -671,7 +671,7 @@ class Relay(NSObject):
     def quitAction_(self,sender):
         self.shutdown();A.NSApplication.sharedApplication().terminate_(None)
 
-def run():
+def run(show=False):
     import fcntl
     lock_path=settings_path().parent/"mac-instance.lock";lock_path.parent.mkdir(parents=True,exist_ok=True)
     lock=lock_path.open("a")
@@ -680,7 +680,10 @@ def run():
         print("Relay is already running. Use its menu-bar icon.");lock.close();return 0
     app=A.NSApplication.sharedApplication();app.setActivationPolicy_(A.NSApplicationActivationPolicyRegular);app.setApplicationIconImage_(brand_image())
     relay=Relay.alloc().init().setup()
-    if installed(relay.settings.model) and relay.settings.global_hotkey:
+    if show:
+        if installed(relay.settings.model) and relay.settings.global_hotkey:relay.showAction_(None)
+        else:relay.simpleSettingsAction_(None)
+    elif installed(relay.settings.model) and relay.settings.global_hotkey:
         app.setActivationPolicy_(A.NSApplicationActivationPolicyAccessory)
         relay.show_hud("Preparing voice…" if relay.state=="loading" else "Relay ready · "+shortcut_label(relay.settings.shortcut,True),2.5)
     else:relay.simpleSettingsAction_(None)

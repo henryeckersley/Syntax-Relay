@@ -50,9 +50,8 @@ def test_install_steps_use_binary_dependencies(monkeypatch,tmp_path):
     installs=[call for call in calls if "install" in call]
     assert len(installs)==2
     assert all("--only-binary=:all:" in call for call in installs)
-    assert calls[-3][-1]=="check"
-    assert calls[-2][-2]=="-c"
-    assert "sounddevice" in calls[-1][-1]
+    assert any(call[-1]=="check" for call in calls)
+    assert any("sounddevice" in call[-1] for call in calls)
 
 
 def test_unavailable_audio_does_not_block_install(monkeypatch,tmp_path):
@@ -93,3 +92,15 @@ def test_mac_launcher_is_source_backed_and_preserves_other_apps(tmp_path):
     (app/"Contents"/"Info.plist").write_bytes(plistlib.dumps(info))
     with pytest.raises(RuntimeError,match="Another"):
         installer.install_mac_launcher(binary,applications)
+
+
+def test_mac_install_launches_directly_and_reports_failure(monkeypatch,tmp_path):
+    monkeypatch.setattr(installer.sys,"platform","darwin")
+    binary=tmp_path/"runtime"/"python"
+    monkeypatch.setattr(installer,"install",lambda *a,**kw:binary)
+    monkeypatch.setattr(installer,"install_mac_launcher",lambda b:tmp_path/"Relay.app")
+    calls=[]
+    def launch(command,**kw):calls.append(command);return 7
+    monkeypatch.setattr(installer.subprocess,"call",launch)
+    assert installer.main(["--launch"])==7
+    assert calls==[[str(binary),"-m","syntax_relay.cli","app","--show"]]
