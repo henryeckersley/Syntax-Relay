@@ -34,14 +34,14 @@ class Capsule(A.NSView):
         A.NSColor.colorWithSRGBRed_green_blue_alpha_(.045,.06,.08,.83 if self.glass else .94).setFill();path.fill()
         A.NSColor.colorWithWhite_alpha_(1,.16).setStroke();path.setLineWidth_(.8);path.stroke()
         ink=A.NSColor.whiteColor()
-        accent=A.NSColor.colorWithSRGBRed_green_blue_alpha_(.72,.97,.83,1)
+        accent=A.NSColor.colorWithWhite_alpha_(1,.92)
         accent.setFill()
         processing=self.message in ("Transcribing…","Interpreting…","Preparing…","Preparing voice…")
         for i in range(7):
             shape=.48+.52*abs(math.sin(i*.87+self.phase)) if not reduced_motion() else .65
-            amount=min(1.,max(0.,self.level))*23*shape if self.active else (9*shape if processing else 3)
-            bh=4+amount
-            A.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(rect(19+i*5.5,(h-bh)/2,3,bh),1.5,1.5).fill()
+            amount=min(1.,max(0.,self.level))*17*shape if self.active else (9*shape if processing else 3)
+            bh=3+amount
+            A.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(rect(21+i*5,(h-bh)/2,2.5,bh),1.25,1.25).fill()
         text=self.message
         if self.on_review:
             if text.startswith("Not copied"):text="Review · not copied ›"

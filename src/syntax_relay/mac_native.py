@@ -134,41 +134,44 @@ class Relay(NSObject):
 
     @objc.python_method
     def make_window(self):
-        self.window=A.NSWindow.alloc().initWithContentRect_styleMask_backing_defer_(rect(0,0,660,440),A.NSWindowStyleMaskTitled|A.NSWindowStyleMaskClosable|A.NSWindowStyleMaskMiniaturizable,A.NSBackingStoreBuffered,False)
-        self.window.setTitle_("Relay");self.window.setTitlebarAppearsTransparent_(True)
-        self.window.setReleasedWhenClosed_(False);self.window.setDelegate_(self);self.window.center()
-        root=A.NSVisualEffectView.alloc().initWithFrame_(rect(0,0,660,440))
+        # A review document, not a dashboard. The result is the central content.
+        w,h=680,494
+        style=A.NSWindowStyleMaskTitled|A.NSWindowStyleMaskClosable|A.NSWindowStyleMaskMiniaturizable|A.NSWindowStyleMaskResizable
+        self.window=A.NSWindow.alloc().initWithContentRect_styleMask_backing_defer_(rect(0,0,w,h),style,A.NSBackingStoreBuffered,False)
+        self.window.setTitle_("Relay");self.window.setTitleVisibility_(A.NSWindowTitleHidden);self.window.setTitlebarAppearsTransparent_(True)
+        self.window.setContentMinSize_(NSMakeSize(620,420));self.window.setReleasedWhenClosed_(False);self.window.setDelegate_(self);self.window.center()
+        root=A.NSVisualEffectView.alloc().initWithFrame_(rect(0,0,w,h))
         root.setMaterial_(A.NSVisualEffectMaterialWindowBackground);root.setBlendingMode_(A.NSVisualEffectBlendingModeBehindWindow);root.setState_(A.NSVisualEffectStateFollowsWindowActiveState)
         self.window.setContentView_(root)
-        mark=A.NSImageView.alloc().initWithFrame_(rect(0,0,38,38))
-        mark.setImage_(brand_image());mark.setImageScaling_(A.NSImageScaleProportionallyUpOrDown);put(root,mark,24,380,38,38)
-        put(root,label("Relay",23,A.NSFontWeightSemibold),73,392,200,27)
-        put(root,label("VOICE CODING  /  LOCAL",10,A.NSFontWeightMedium,True),74,375,260,17)
-        put(root,button("Settings",self,"simpleSettingsAction:"),530,384,106,33)
-
-        status_surface=put(root,Surface.alloc().initWithFrame_(rect(0,0,1,1)),24,306,612,56)
-        self.workspace_wave=put(status_surface,Wave.alloc().initWithFrame_(rect(0,0,46,32)),14,12,46,32)
-        self.status=put(status_surface,label("Ready",15,A.NSFontWeightSemibold),72,27,525,21)
-        self.detail=put(status_surface,label("Speak naturally. Pause between statements.",11,secondary=True),73,10,524,17)
-        self.progress=A.NSProgressIndicator.alloc().initWithFrame_(rect(26,298,608,4))
-        self.progress.setStyle_(A.NSProgressIndicatorStyleBar);self.progress.setIndeterminate_(True);self.progress.setDisplayedWhenStopped_(False);root.addSubview_(self.progress)
-        surface=put(root,Surface.alloc().initWithFrame_(rect(0,0,1,1)),24,86,612,204)
-        self.mode_label=put(surface,label("PYTHON  /  OUTPUT",11,A.NSFontWeightMedium,True),15,171,350,22)
-        self.source=put(surface,button("Transcript",self,"sourceAction:"),477,164,120,30)
-        self.scroll=A.NSScrollView.alloc().initWithFrame_(rect(10,9,592,150))
+        def anchor(v,mask):v.setAutoresizingMask_(mask);return v
+        top=A.NSViewMinYMargin;stretch=A.NSViewWidthSizable;right=A.NSViewMinXMargin
+        anchor(put(root,label("Latest capture",24,A.NSFontWeightSemibold),26,h-56,w-160,32),top|stretch)
+        anchor(put(root,button("Settings",self,"simpleSettingsAction:"),w-112,h-53,86,29),top|right)
+        self.status=anchor(put(root,label("Ready",13,A.NSFontWeightMedium),27,h-101,w-54,40),top|stretch)
+        self.status.setMaximumNumberOfLines_(2);self.status.setLineBreakMode_(A.NSLineBreakByWordWrapping)
+        self.detail=anchor(put(root,label("Use your shortcut in any editor.",11,secondary=True),27,h-119,w-54,17),top|stretch)
+        # Keep waveform in the island only; no second animated widget in review.
+        self.workspace_wave=Wave.alloc().initWithFrame_(rect(0,0,46,32))
+        self.progress=A.NSProgressIndicator.alloc().initWithFrame_(rect(27,h-128,w-54,4))
+        self.progress.setStyle_(A.NSProgressIndicatorStyleBar);self.progress.setIndeterminate_(True);self.progress.setDisplayedWhenStopped_(False);root.addSubview_(self.progress);anchor(self.progress,top|stretch)
+        surface=anchor(put(root,Surface.alloc().initWithFrame_(rect(0,0,1,1)),26,76,w-52,h-213),stretch|A.NSViewHeightSizable)
+        sh=surface.bounds().size.height;sw=surface.bounds().size.width
+        self.mode_label=anchor(put(surface,label("PYTHON  /  OUTPUT",11,A.NSFontWeightMedium,True),14,sh-33,300,23),top|stretch)
+        self.source=anchor(put(surface,button("Transcript",self,"sourceAction:"),sw-116,sh-36,104,28),top|right)
+        self.scroll=A.NSScrollView.alloc().initWithFrame_(rect(8,8,sw-16,sh-48))
         self.scroll.setHasVerticalScroller_(True);self.scroll.setAutohidesScrollers_(True);self.scroll.setBorderType_(A.NSNoBorder);self.scroll.setDrawsBackground_(False)
-        self.editor=A.NSTextView.alloc().initWithFrame_(rect(0,0,592,150))
+        self.editor=A.NSTextView.alloc().initWithFrame_(rect(0,0,sw-16,sh-48))
         self.editor.setRichText_(False);self.editor.setAutomaticQuoteSubstitutionEnabled_(False);self.editor.setAutomaticDashSubstitutionEnabled_(False)
         self.editor.setFont_(A.NSFont.monospacedSystemFontOfSize_weight_(14,A.NSFontWeightRegular));self.editor.setDrawsBackground_(False)
-        self.editor.setTextContainerInset_(NSMakeSize(8,7));self.editor.setVerticallyResizable_(True);self.editor.setHorizontallyResizable_(False)
+        self.editor.setTextContainerInset_(NSMakeSize(12,10));self.editor.setVerticallyResizable_(True);self.editor.setHorizontallyResizable_(False)
         self.editor.setAutoresizingMask_(A.NSViewWidthSizable);self.editor.textContainer().setWidthTracksTextView_(True);self.editor.setDelegate_(self)
-        self.scroll.setDocumentView_(self.editor);surface.addSubview_(self.scroll)
-        self.record=put(root,button("Set up voice",self,"recordAction:",primary=True),24,38,194,37)
+        self.scroll.setDocumentView_(self.editor);surface.addSubview_(self.scroll);anchor(self.scroll,stretch|A.NSViewHeightSizable)
+        self.record=put(root,button("Set up voice",self,"recordAction:"),26,28,174,36)
         self.record.setKeyEquivalent_("")
-        self.copy=put(root,button("Copy code",self,"copyAction:"),226,38,111,37)
-        self.sample=put(root,button("Try an example",self,"sampleAction:"),505,38,131,37)
-        self.cancel=put(root,button("Cancel",self,"cancelAction:"),505,38,131,37);self.cancel.setHidden_(True)
-        self.hint=put(root,label(shortcut_label(self.settings.shortcut,True)+"   ·   Enable the shortcut in Settings",11,secondary=True),25,11,610,19)
+        self.copy=anchor(put(root,button("Copy code",self,"copyAction:",primary=True),w-154,28,128,36),right)
+        self.cancel=put(root,button("Cancel",self,"cancelAction:"),208,28,96,36);self.cancel.setHidden_(True)
+        self.sample=button("Try an example",self,"sampleAction:");self.sample.setHidden_(True)
+        self.hint=anchor(put(root,label(shortcut_label(self.settings.shortcut,True)+"   ·   Enable the shortcut in Settings",11,secondary=True),27,8,w-54,16),stretch)
 
     @objc.python_method
     def highlight_code(self):
@@ -254,7 +257,7 @@ class Relay(NSObject):
         image=A.NSImage.imageWithSystemSymbolName_accessibilityDescription_("waveform","Relay")
         image.setTemplate_(True);self.item.button().setImage_(image)
         menu=A.NSMenu.alloc().initWithTitle_("Relay")
-        for title,sel in [("Open Relay / latest result","showAction:"),("Copy latest transcript","copyTranscriptAction:"),("Start / stop dictation","recordAction:"),("Cancel","cancelAction:"),("Retry recording","retryAction:"),("Improve voice recognition…","upgradeVoiceAction:"),("Improve code understanding…","upgradeAIAction:"),("Learn names from Python file…","learnNamesAction:"),("Copy latest code","copyAction:"),("Restore previous edit","restoreEditAction:"),("Open audio file…","audioAction:"),("Settings…","simpleSettingsAction:"),("Advanced settings…","settingsAction:"),("Quit Relay","quitAction:")]:
+        for title,sel in [("Open Relay / latest result","showAction:"),("Copy latest transcript","copyTranscriptAction:"),("Start / stop dictation","recordAction:"),("Cancel","cancelAction:"),("Retry recording","retryAction:"),("Improve voice recognition…","upgradeVoiceAction:"),("Improve code understanding…","upgradeAIAction:"),("Learn names from Python file…","learnNamesAction:"),("Copy latest code","copyAction:"),("Restore previous edit","restoreEditAction:"),("Open audio file…","audioAction:"),("Try an example","sampleAction:"),("Settings…","simpleSettingsAction:"),("Advanced settings…","settingsAction:"),("Quit Relay","quitAction:")]:
             m=menu.addItemWithTitle_action_keyEquivalent_(title,sel,"");m.setTarget_(self)
         self.history_menu=A.NSMenu.alloc().initWithTitle_("Recent captures")
         history_item=menu.addItemWithTitle_action_keyEquivalent_("Recent captures",None,"");history_item.setSubmenu_(self.history_menu)
@@ -279,7 +282,7 @@ class Relay(NSObject):
         self.record.setEnabled_(idle or self.state=="recording")
         self.record.setTitle_({"recording":"Stop dictation","installing":"Downloading…","installing-ai":"Downloading…","loading":"Preparing…","processing":"Transcribing…","discarding":"Cancelling…"}.get(self.state,"Start dictation" if installed(self.settings.model) else "Set up voice"))
         for v in (self.copy,self.source,self.sample):v.setEnabled_(idle)
-        self.editor.setEditable_(idle);self.cancel.setEnabled_(self.state in ("recording","processing"));self.cancel.setHidden_(self.state not in ("recording","processing"));self.sample.setHidden_(self.state in ("recording","processing"));self.workspace_wave.active=self.state=="recording";self.workspace_wave.level=0.;self.workspace_wave.setNeedsDisplay_(True)
+        self.editor.setEditable_(idle);self.cancel.setEnabled_(self.state in ("recording","processing"));self.cancel.setHidden_(self.state not in ("recording","processing"));self.sample.setHidden_(True);self.workspace_wave.active=self.state=="recording";self.workspace_wave.level=0.;self.workspace_wave.setNeedsDisplay_(True)
         self.mode_label.setStringValue_(("PYTHON" if self.settings.mode in ("python","python-strict") else "TEXT" if self.settings.mode=="text" else "CODE")+("  /  TRANSCRIPT" if self.raw_view else "  /  OUTPUT"))
         if self.state in ("loading","processing","installing","installing-ai"):self.progress.startAnimation_(None)
         else:self.progress.stopAnimation_(None)
