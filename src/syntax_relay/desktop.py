@@ -215,9 +215,9 @@ class Window(QMainWindow):
         if hotkey:
             try: self.origin=foreground()
             except Exception: pass
-        self.from_hotkey=hotkey; self.overflow=False; self.retry_audio=None; self.clipboard_at_start=self.clipboard_generation
         try: self.recorder.start(self.device.currentData())
         except Exception: self.message('Microphone unavailable. Check permissions and the default input device.'); return
+        self.from_hotkey=hotkey; self.overflow=False; self.retry_audio=None; self.clipboard_at_start=self.clipboard_generation
         self.state='recording'; self.record_started=time.monotonic(); self.seconds=0; self.update_controls(); self.timer.start(); self.message('Listening · pause between statements.');
         if hotkey:self.hud.update_level(0,0);self.hud.display('Listening')
     def tick(self):
@@ -229,7 +229,7 @@ class Window(QMainWindow):
         if self.from_hotkey:self.hud.display('Transcribing…')
         try: audio,self.overflow=self.recorder.stop()
         except Exception: self.state='idle'; self.update_controls(); self.hud.hide(); self.message('Recording could not be finalized. Try again.'); return
-        if audio is None or self.overflow: self.state='idle'; self.update_controls(); self.hud.hide(); self.message('Audio capture was interrupted. Please record again.'); return
+        if audio is None or not len(audio): self.state='idle'; self.update_controls(); self.hud.hide(); self.message('Audio capture was interrupted. Please record again.'); return
         self.retry_audio=audio; self.retry_transcription()
     def process_audio(self,audio,name,mode,vocab):
         outcome=dictate(self.recognizer,audio,name,mode,vocab,self.settings.indent)
@@ -269,7 +269,7 @@ class Window(QMainWindow):
         if not installed(self.model.currentText()): self.message('Install a speech model first.'); return
         path,_=QFileDialog.getOpenFileName(self,'Open local audio',filter='Audio (*.wav *.mp3 *.m4a *.flac *.ogg *.opus *.aac);;All files (*)')
         if not path: return
-        self.origin=None; self.from_hotkey=False; self.retry_audio=None; name=self.model.currentText(); mode=self.mode.currentData(); vocab=self.vocab.text()
+        self.origin=None; self.from_hotkey=False; self.overflow=False; self.retry_audio=None; name=self.model.currentText(); mode=self.mode.currentData(); vocab=self.vocab.text()
         def task():
             from .file_audio import read_audio
             p=Path(path)
@@ -307,8 +307,12 @@ class Window(QMainWindow):
         self.raw.setPlainText(value)
         result=self.reformat(prepared)
         diagnostics=self.recognizer.last_diagnostics
+        if self.overflow:
+            self.message('Recording interrupted. Review the partial transcript before copying.')
+            if self.from_hotkey:self.hud.display('Partial recording · review',3000)
+            return
         if diagnostics:self.message("Review: "+diagnostics[0])
-        if result is not None and self.settings.auto_paste and self.mode.currentData()!='python' and self.from_hotkey and not result.warnings and not diagnostics and (self.mode.currentData() not in ('python','python-strict') or check_python(result.text) is None) and result.text and all(c.isprintable() for c in result.text) and len(result.text)<=2000:
+        if result is not None and self.settings.auto_paste and self.clipboard_at_start==self.clipboard_generation and self.mode.currentData()!='python' and self.from_hotkey and not result.warnings and not diagnostics and (self.mode.currentData() not in ('python','python-strict') or check_python(result.text) is None) and result.text and all(c.isprintable() for c in result.text) and len(result.text)<=2000:
             try:
                 if external_target(self.origin) and allowed_editor(self.origin) and foreground()==self.origin:
                     QApplication.clipboard().setText(result.text)

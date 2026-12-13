@@ -19,3 +19,4 @@ models/
 .venv-relay-core/
 
 .relay-runtime/
+node_modules/
