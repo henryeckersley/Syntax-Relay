@@ -144,3 +144,5 @@ After updating and running `sh scripts/install.sh --launch`, Relay is also avail
 ### Recovering a result on Mac
 
 A result that needs review stays visible until opened. Click the island or menu-bar waveform to open the latest result. Recent captures holds up to ten completed captures in memory, including raw transcript and interpreted code. Retry recording uses the last audio still in memory. Quit/restart clears this session history; no audio or transcripts are written to disk. A dot beside the menu-bar waveform indicates an unread result or error.
+
+Mac recognition runs in a separate local process with a bounded pipe protocol. If the model crashes or hangs, the application keeps the last recorded audio in memory and shows a retryable error. Completed capture history remains session-only; a full OS/app termination still clears it. Use Copy latest transcript or copy the result to a document before quitting. No persistent recording history is enabled.

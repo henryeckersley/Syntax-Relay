@@ -4,6 +4,9 @@ import tempfile
 from pathlib import Path
 
 def main():
+    if "--voice-worker" in sys.argv:
+        from syntax_relay.voice_worker import serve
+        return serve()
     if "--speech-test" in sys.argv:
         # Explicit release test; no user audio, no code execution.
         import json
@@ -24,10 +27,14 @@ def main():
             report.with_suffix(".stage").write_text("decode audio",encoding="utf-8")
             audio=read_audio(fixture)
             report.with_suffix(".stage").write_text("load model",encoding="utf-8")
-            rec=Recognizer();rec.load("parakeet")
-            report.with_suffix(".stage").write_text("recognize",encoding="utf-8")
-            raw=rec.transcribe(audio,"parakeet","python")
-            result=interpret(raw,speech=True)
+            from syntax_relay.voice_worker import VoiceWorker
+            rec=VoiceWorker(timeout=90)
+            try:
+                rec.load("parakeet")
+                report.with_suffix(".stage").write_text("recognize",encoding="utf-8")
+                outcome=rec.dictate(audio,"parakeet","python","",4)
+                raw=outcome.transcript;result=outcome.result
+            finally:rec.close()
             report.write_text(json.dumps({"raw":raw,"code":result.text,"warnings":list(result.warnings)},ensure_ascii=False),encoding="utf-8")
             report.with_suffix(".stage").write_text("complete",encoding="utf-8")
         finally:faulthandler.cancel_dump_traceback_later()

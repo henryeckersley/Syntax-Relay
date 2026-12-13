@@ -13,7 +13,7 @@ from .speech import Recorder, Recognizer, MODELS, installed, install_model, MAX_
 from .settings import Settings, settings_path
 from .natural import format_natural
 from .interpret import interpret
-from .pipeline import dictate
+from .voice_worker import VoiceWorker
 from .context import vocabulary_from_source
 from .grammar import transform, check_python_module
 from .hotkey import SHORTCUTS, shortcut_label
@@ -120,11 +120,13 @@ class Relay(NSObject):
             except OSError:pass
         self.state="idle";self.raw="";self.code="";self.warnings=[];self.raw_view=False
         self.events=queue.Queue();self.pool=ThreadPoolExecutor(max_workers=1)
-        self.recorder=Recorder();self.recognizer=Recognizer();self.listener=None
+        self.recorder=Recorder();self.recognizer=VoiceWorker();self.listener=None
         self.generation=0;self.closing=False;self.started=0.;self.hot=False;self.retry=None;self.origin=None;self.insertion_target=None;self.pending_model=None
         self.preferences=None;self.simple_preferences=None;self.writing=False;self.edit_snapshot=None;self.device=None;self.pending_raw=None;self.previous_edit=None;self.clipboard_at_start=None;self.history=[];self.unreviewed=False;self.transcript_snapshot=None
         self.make_window();self.make_hud();self.make_menu()
-        self.timer=NSTimer.scheduledTimerWithTimeInterval_target_selector_userInfo_repeats_(.05,self,"tick:",None,True)
+        self.timer=NSTimer.timerWithTimeInterval_target_selector_userInfo_repeats_(.05,self,"tick:",None,True)
+        from Foundation import NSRunLoop, NSRunLoopCommonModes
+        NSRunLoop.mainRunLoop().addTimer_forMode_(self.timer,NSRunLoopCommonModes)
         self.refresh()
         if self.settings.global_hotkey:
             if not self.enable_shortcut(True) and self.settings.shortcut=="f8":
@@ -331,7 +333,7 @@ class Relay(NSObject):
             if hot:self.showAction_(None);self.say("Set up voice before using the shortcut.")
             else:self.setup_voice()
             return
-        self.hot=hot;self.retry=None;self.edit_snapshot=str(self.editor.string());self.clipboard_at_start=A.NSPasteboard.generalPasteboard().changeCount() if hot else None;self.origin=foreground() if hot else None;self.insertion_target=focused_target() if hot and self.settings.insert_after else None
+        self.hot=hot;self.edit_snapshot=str(self.editor.string());self.clipboard_at_start=A.NSPasteboard.generalPasteboard().changeCount() if hot else None;self.origin=foreground() if hot else None;self.insertion_target=focused_target() if hot and self.settings.insert_after else None
         try:self.recorder.start(self.device)
         except Exception as e:self.say("Microphone unavailable. Check System Settings → Privacy & Security.");self.show_hud("Microphone unavailable",3);return
         self.state="recording";self.started=time.monotonic();self.refresh();self.say("Listening");self.show_hud("Listening")
@@ -352,7 +354,7 @@ class Relay(NSObject):
 
     @objc.python_method
     def process_audio(self,audio,name,mode,vocab):
-        outcome=dictate(self.recognizer,audio,name,mode,vocab,self.settings.indent)
+        outcome=self.recognizer.dictate(audio,name,mode,vocab,self.settings.indent)
         return outcome.transcript,outcome.result
 
     @objc.python_method
@@ -368,6 +370,16 @@ class Relay(NSObject):
         return r
 
     def tick_(self,timer):
+        # A failed UI update must not silently kill the timer or discard audio.
+        try:self.tick_impl()
+        except Exception as exc:
+            if self.state=="processing":return  # worker completion still pending
+            self.state="idle"
+            try:self.refresh();self.say("Interface error. Open the latest result or retry recording.");self.show_hud("Could not finish")
+            except Exception:pass
+
+    @objc.python_method
+    def tick_impl(self):
         now=time.monotonic()
         if self.state=="recording":
             elapsed=int(now-self.started);level=min(1.,self.recorder.level()*5)
@@ -418,7 +430,8 @@ class Relay(NSObject):
                     if self.hot and self.settings.insert_after and not self.warnings and self.code and insert(self.insertion_target,self.code):
                         self.say("Inserted into the original editor.");self.show_hud("Inserted",1.4)
                     elif self.hot and (self.settings.copy_after or self.settings.insert_after) and self.code and (self.settings.mode not in ("python","python-strict") or check_python_module(self.code) is None) and self.clipboard_at_start==A.NSPasteboard.generalPasteboard().changeCount():
-                        self.copyAction_(None);self.show_hud("Copied · review" if self.warnings else "Copied · ⌘ V",2.5)
+                        if self.copy_code():self.show_hud("Copied · review" if self.warnings else "Copied · ⌘ V",2.5)
+                        else:self.show_hud("Not copied · review")
                     else:
                         needs_review=bool(self.warnings or (self.hot and (self.settings.copy_after or self.settings.insert_after)))
                         self.show_hud("Not copied · review" if needs_review else "Code ready")
@@ -433,6 +446,7 @@ class Relay(NSObject):
     def retryAction_(self,sender):
         # Retrying a result must never insert a second copy into an editor.
         if self.state!="idle":return
+        if self.retry is None:self.showAction_(None);self.say("No recording is available to retry.");return
         self.hot=False;self.insertion_target=None;self.recognize()
     def learnNamesAction_(self,sender):
         if self.state!="idle":return
@@ -513,11 +527,15 @@ class Relay(NSObject):
     def copyTranscriptAction_(self,sender):
         if self.state!="idle" or not self.raw:return
         p=A.NSPasteboard.generalPasteboard();p.clearContents();p.setString_forType_(self.raw,A.NSPasteboardTypeString);self.say("Transcript copied.");self.unreviewed=False;self.item.button().setTitle_("");self.island.hide()
-    def copyAction_(self,sender):
-        if self.state!="idle" or self.raw_view:return
+    def copyAction_(self,sender):self.copy_code()
+    @objc.python_method
+    def copy_code(self):
+        if self.state!="idle" or self.raw_view:return False
         code=str(self.editor.string())
-        if code:
-            p=A.NSPasteboard.generalPasteboard();p.clearContents();p.setString_forType_(code,A.NSPasteboardTypeString);self.say("Copied. Paste into your editor.");self.unreviewed=False;self.item.button().setTitle_("");self.island.hide()
+        if not code:return False
+        p=A.NSPasteboard.generalPasteboard();p.clearContents()
+        if not p.setString_forType_(code,A.NSPasteboardTypeString):self.say("Clipboard unavailable. The result is retained.");return False
+        self.say("Copied. Paste into your editor.");self.unreviewed=False;self.item.button().setTitle_("");self.island.hide();return True
     def audioAction_(self,sender):
         if self.state!="idle":return
         if not installed(self.settings.model):self.setup_voice();return
@@ -636,7 +654,7 @@ class Relay(NSObject):
         if self.state=="recording":
             try:self.recorder.stop(discard=True)
             except Exception:pass
-        self.pool.shutdown(wait=False,cancel_futures=True);self.hud.orderOut_(None);self.window.orderOut_(None)
+        self.recognizer.close();self.pool.shutdown(wait=False,cancel_futures=True);self.hud.orderOut_(None);self.window.orderOut_(None)
         A.NSStatusBar.systemStatusBar().removeStatusItem_(self.item)
     def quitAction_(self,sender):
         self.shutdown();A.NSApplication.sharedApplication().terminate_(None)
