@@ -49,3 +49,28 @@ def test_native_workspace(tmp_path,monkeypatch):
         assert relay.hud.ignoresMouseEvents()
         assert relay.island.content.superview() is not None or relay.hud.contentView()==relay.island.content
     finally:relay.shutdown()
+
+
+def test_partial_capture_kept_for_review(tmp_path,monkeypatch):
+    pytest.importorskip("AppKit")
+    from syntax_relay import mac_native as m
+    monkeypatch.setenv("SYNTAX_RELAY_MODELS",str(tmp_path/"models"))
+    app=m.A.NSApplication.sharedApplication()
+    relay=m.Relay.alloc().init().setup(tmp_path/"settings.json")
+    class FakeRecorder:
+        def stop(self,**kw):return [0.1,0.2],True
+    try:
+        relay.recorder=FakeRecorder()
+        relay.state="recording"
+        # Intercept worker submission, not the stop or recovery logic.
+        relay.pool.shutdown(wait=False,cancel_futures=True)
+        relay.stop()
+        assert relay.retry==[0.1,0.2]
+        assert "dropped audio" in relay.capture_warning
+    except RuntimeError as exc:
+        # Executor is deliberately closed; recording must already be retained.
+        assert "schedule new futures" in str(exc)
+        assert relay.retry==[0.1,0.2]
+        assert "dropped audio" in relay.capture_warning
+    finally:
+        relay.state="idle";relay.shutdown()

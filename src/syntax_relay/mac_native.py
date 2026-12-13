@@ -122,7 +122,7 @@ class Relay(NSObject):
         self.events=queue.Queue();self.pool=ThreadPoolExecutor(max_workers=1)
         self.recorder=Recorder();self.recognizer=VoiceWorker();self.listener=None
         self.generation=0;self.closing=False;self.started=0.;self.hot=False;self.retry=None;self.origin=None;self.insertion_target=None;self.pending_model=None
-        self.preferences=None;self.simple_preferences=None;self.writing=False;self.edit_snapshot=None;self.device=None;self.pending_raw=None;self.previous_edit=None;self.clipboard_at_start=None;self.history=[];self.unreviewed=False;self.transcript_snapshot=None;self.capture_failed=False
+        self.preferences=None;self.simple_preferences=None;self.writing=False;self.edit_snapshot=None;self.device=None;self.pending_raw=None;self.previous_edit=None;self.clipboard_at_start=None;self.history=[];self.unreviewed=False;self.transcript_snapshot=None;self.capture_failed=False;self.capture_warning=None
         self.make_window();self.make_hud();self.make_menu()
         self.timer=NSTimer.timerWithTimeInterval_target_selector_userInfo_repeats_(.05,self,"tick:",None,True)
         from Foundation import NSRunLoop, NSRunLoopCommonModes
@@ -335,15 +335,18 @@ class Relay(NSObject):
             return
         self.capture_failed=False;self.hot=hot;self.edit_snapshot=str(self.editor.string());self.clipboard_at_start=A.NSPasteboard.generalPasteboard().changeCount() if hot else None;self.origin=foreground() if hot else None;self.insertion_target=focused_target() if hot and self.settings.insert_after else None
         try:self.recorder.start(self.device)
-        except Exception as e:self.say("Microphone unavailable. Check System Settings → Privacy & Security.");self.show_hud("Microphone unavailable",3);return
-        self.state="recording";self.started=time.monotonic();self.refresh();self.say("Listening");self.show_hud("Listening")
+        except Exception as e:self.capture_failed=True;self.retry=None;self.say("Microphone unavailable. Check System Settings → Privacy & Security.");self.show_hud("Microphone unavailable",3);return
+        self.retry=None;self.capture_warning=None;self.state="recording";self.started=time.monotonic();self.refresh();self.say("Listening");self.show_hud("Listening")
 
     @objc.python_method
     def stop(self):
         if self.state!="recording":return
         try:audio,overflow=self.recorder.stop()
         except Exception:audio=None;overflow=True
-        if audio is None or overflow:self.state="idle";self.refresh();self.say("Recording interrupted. Try again.");self.show_hud("Recording interrupted");return
+        if audio is None or not len(audio):self.capture_failed=True;self.retry=None;self.state="idle";self.refresh();self.say("Recording interrupted. Try again.");self.show_hud("Recording interrupted");return
+        # PortAudio overflow may leave a useful partial recording. Preserve it
+        # for review rather than throwing away the entire capture.
+        if overflow:self.capture_warning="Microphone reported dropped audio. Verify the result against what you said."
         self.retry=audio;self.state="idle";self.recognize()
     @objc.python_method
     def recognize(self):
@@ -404,7 +407,7 @@ class Relay(NSObject):
                     self.say(f"Downloading local components · {n} of {t} complete")
             elif e[0]=="done" and e[1]==self.generation:
                 _,_,kind,value,error=e;discard=self.state=="discarding";self.state="idle";self.refresh()
-                if discard:self.retry=None;self.hud.orderOut_(None);continue
+                if discard:self.retry=None;self.capture_failed=True;self.hud.orderOut_(None);continue
                 if error:
                     self.pending_model=None
                     if kind=="processing":self.capture_failed=True
@@ -424,6 +427,9 @@ class Relay(NSObject):
                     if self.edit_snapshot is not None and self.edit_snapshot.strip() and self.edit_snapshot!=(self.raw if self.raw_view else self.code):
                         self.previous_edit=(self.raw,self.code,self.raw_view,self.edit_snapshot,list(self.warnings))
                     self.pending_raw=None
+                    if self.capture_warning and prepared is not None:
+                        from .grammar import Result
+                        prepared=Result(prepared.text,tuple(dict.fromkeys((*prepared.warnings,self.capture_warning))))
                     self.remember_result(value,prepared)
                     try:self.format(value,prepared)
                     except Exception as exc:self.say("Review transcript: "+str(exc));self.raw=value;self.raw_view=True;self.editor.setString_(value);self.show_hud("Review transcript",3);continue
@@ -501,7 +507,7 @@ class Relay(NSObject):
         if self.state=="recording":
             try:self.recorder.stop(discard=True)
             except Exception:pass
-            self.retry=None;self.state="idle";self.refresh()
+            self.retry=None;self.capture_failed=True;self.state="idle";self.refresh()
         elif self.state=="processing":self.state="discarding";self.refresh()
         self.hud.orderOut_(None)
     def restoreEditAction_(self,sender):
@@ -548,7 +554,7 @@ class Relay(NSObject):
         panel=A.NSOpenPanel.openPanel();panel.setAllowsMultipleSelection_(False);panel.setCanChooseDirectories_(False);panel.setCanChooseFiles_(True)
         panel.setAllowedFileTypes_(["wav","mp3","m4a","flac","ogg","opus","aac"])
         if panel.runModal()!=A.NSModalResponseOK:return
-        path=str(panel.URL().path());self.hot=False;self.edit_snapshot=str(self.editor.string());self.retry=None
+        path=str(panel.URL().path());self.hot=False;self.edit_snapshot=str(self.editor.string());self.retry=None;self.capture_warning=None;self.capture_failed=False
         name=self.settings.model;mode=self.settings.mode;vocab=self.settings.vocabulary
         def task():
             from .file_audio import read_audio
